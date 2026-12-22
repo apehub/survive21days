@@ -1,0 +1,104 @@
+{
+  "id": "yard-a-v001",
+  "status": "review-only",
+  "blender": "5.1.2",
+  "brief": "../../prompts/yard-3d.md",
+  "source": "../../../tools/blender/build_yard.py",
+  "assets": {
+    "worker": {
+      "sizeXYZ": [
+        0.9202,
+        1.8668,
+        1.482
+      ],
+      "floor": 0.001,
+      "triangles": 21968,
+      "nodes": [
+        "armL",
+        "armR",
+        "axe",
+        "head",
+        "hipL",
+        "hipR",
+        "log1",
+        "log2",
+        "log3",
+        "log4",
+        "spine",
+        "worker"
+      ]
+    },
+    "depot": {
+      "sizeXYZ": [
+        3.65,
+        3.0773,
+        2.76
+      ],
+      "floor": 0.0,
+      "triangles": 21512,
+      "nodes": [
+        "depot"
+      ]
+    },
+    "barrier": {
+      "sizeXYZ": [
+        1.8,
+        0.82,
+        0.6
+      ],
+      "floor": 0.0,
+      "triangles": 1448,
+      "nodes": [
+        "barrier"
+      ]
+    },
+    "alder": {
+      "sizeXYZ": [
+        2.7652,
+        3.6165,
+        2.4521
+      ],
+      "floor": 0.0,
+      "triangles": 4356,
+      "nodes": [
+        "alder"
+      ]
+    },
+    "stump": {
+      "sizeXYZ": [
+        1.1216,
+        0.3644,
+        0.9621
+      ],
+      "floor": 0.0,
+      "triangles": 493,
+      "nodes": [
+        "stump"
+      ]
+    },
+    "verge": {
+      "sizeXYZ": [
+        0.4579,
+        0.2309,
+        0.3005
+      ],
+      "floor": -0.0029,
+      "triangles": 180,
+      "nodes": [
+        "verge"
+      ]
+    },
+    "stone": {
+      "sizeXYZ": [
+        0.5114,
+        0.1239,
+        0.2929
+      ],
+      "floor": 0.0,
+      "triangles": 151,
+      "nodes": [
+        "stone"
+      ]
+    }
+  }
+}
