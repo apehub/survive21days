@@ -1,0 +1,10 @@
+{
+  "id": null, "revision": null, "status": "draft", "purpose": null,
+  "theme": "zombie", "category": null, "styleVersion": null,
+  "parentIds": [], "locked": {}, "variations": {}, "forbidden": [],
+  "output": {"format": null, "dimensions": null, "anchor": null, "states": [], "routeChecks": []},
+  "prompt": {"revision": null, "draft": null, "optimized": null, "changes": []},
+  "production": {"actualModel": null, "parameters": null, "date": null, "source": null, "rights": null},
+  "review": {"scene": null, "evidence": [], "decision": null, "reviewer": null, "date": null},
+  "exportPath": null, "supersedes": null
+}

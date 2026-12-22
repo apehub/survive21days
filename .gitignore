@@ -1,0 +1,9 @@
+.workbuddy/
+searched-images/
+art/references/external/*
+!art/references/external/*.md
+art/source/
+node_modules/
+dist/
+.env*
+*.log

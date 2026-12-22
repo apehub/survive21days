@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "theme": "zombie",
+  "phase": "exploration",
+  "directionApproval": null,
+  "activeStyleVersion": null,
+  "goldenIds": [],
+  "allowedGenerator": "gpt-6.3-astra",
+  "generatorVerified": false,
+  "fallbackAllowed": false,
+  "permissions": {"sample": false, "batch": false, "release": false},
+  "profiles": ["camera.json", "scale.json", "palette.json", "lighting.json"]
+}
