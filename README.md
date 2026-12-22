@@ -51,7 +51,7 @@
 
 ## 美术选型：由用户决定
 
-[美术母版工作台](art/bible/INDEX.md) · [视觉选型卡](art/bible/direction.md) · [历次反馈](art/references/rejected/decisions.md)。下列网络参考均未获选，不能作为生产母版。
+[美术母版工作台](art/bible/INDEX.md) · [视觉选型卡](art/bible/direction.md) · [历次反馈](art/references/rejected/decisions.md)。下列首轮参考均未获选。后续仅选定精致像素漫画质感、斜俯视和动态昼夜的组合方向，外部作品均不作为生产母版。
 
 下列为联网检索的第三方游戏画面，仅供内部选型，非本项目资产。链接为来源页面，文件在本机 `searched-images/`，不进入构建。比较视觉语言，不复用具体设计。
 

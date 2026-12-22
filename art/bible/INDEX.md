@@ -17,4 +17,4 @@
 - 继承顺序：项目共用规则 → 题材包 → 类别 → 单项差异。下层只能填允许变化的字段；不能改镜头、单位比例或生成权限。新题材单独绑定样板，不继承丧尸外观。
 - 外部资料只作观察笔记，现有图片留在 `searched-images/`，新来源登记在 `art/references/external/`。不得作为生产母图。原件进 `art/source/`；待审进 `art/review/`；通过后归档到 `art/approved/`；仅发布件进入 `public/assets/`。`tools/art-playground/` 仅预留，当前没有运行程序。
 
-下一步：先填选型卡的体验偏好，不先定色值和输出尺寸。
+下一步：按[同场试制单](../review/pump-station.md)核对出图能力与样板审批条件。
