@@ -120,7 +120,15 @@ async function start() {
     const {x,y,button}=drag;drag=undefined;box.hidden=true;
     if(button===1)return;
     const hit=stage.pick(e.clientX,e.clientY);
-    if(button===2){command(hit.cell);return;}
+    if(button===2){
+      const target=stage.trees.find((_t,index)=>{
+        const rect=pins[index+1].getBoundingClientRect();
+        return e.clientX>=rect.left&&e.clientX<=rect.right&&e.clientY>=rect.top&&e.clientY<=rect.bottom;
+      });
+      const r=pins[0].getBoundingClientRect();
+      const depot=e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom;
+      command(target?.tree??(depot?shift.sim.depots[0]:hit.cell));return;
+    }
     if(button!==0)return;
     const rectangle=Math.hypot(x-e.clientX,y-e.clientY)>=5;
     if(!rectangle&&!hit.id&&e.pointerType==='touch'&&shift.selected.size){command(hit.cell);return;}

@@ -151,7 +151,7 @@ export class Stage {
     this.sun.intensity=lerp(2.3,1.16,k);this.sun.color.copy(day).lerp(moon,k);
     this.hemi.intensity=lerp(1.84,1.17,k);this.hemi.color.copy(sky).lerp(nightSky,k);
     this.hemi.groundColor.copy(dusk).lerp(dark,k);
-    this.lamp.intensity=lerp(1.8,24,k);this.glow.material.opacity=.15+k*.65;
+    this.lamp.intensity=lerp(1.8,17,k);this.glow.material.opacity=.15+k*.65;
   }
   draw(shift:Shift,alpha:number,time:number,dt:number) {
     this.night=clamp(this.night+(this.dark?1:-1)*dt*1.8,0,1);this.light();

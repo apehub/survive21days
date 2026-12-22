@@ -56,7 +56,7 @@ export class Actor {
     const impact=this.chop?ramp(t,.38,.67)-ramp(t,.7,.99):0;
     const unload=this.drop?Math.sin(t*Math.PI):0;
     const gait=this.walk?Math.sin((this.foot+t)*2*Math.PI):0;
-    const tilt=this.cargo>0&&this.walk?.21:0;
+    const tilt=this.cargo>0 && this.walk ? .21 : 0;
     const angle=this.facing-this.before;
     this.root.position.lerpVectors(this.from,this.to,t);
     this.model.rotation.y=this.before+Math.atan2(Math.sin(angle),Math.cos(angle))*ramp(t,0,.36);

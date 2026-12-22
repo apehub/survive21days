@@ -101,6 +101,26 @@ function terrain() {
     for(let i=0;i<6;i++) {ctx.beginPath();ctx.moveTo(-1.21+i*.31,s*1.18);ctx.lineTo(-1.02+i*.31,s*1.42);ctx.stroke();}
   }
   ctx.restore();
+  // Eroded asphalt around the surviving roadside alder, still visible after felling.
+  ctx.save();ctx.translate(4*GRID,0);
+  const rim=Array.from({length:37},(_,i)=>{
+    const a=i/37*Math.PI*2,r=.87+rand()*.39;
+    return {x:Math.cos(a)*r,z:Math.sin(a)*r*.85};
+  });
+  for(const [scale,tint] of [[1.09,'#4c4838'],[1.02,'#665238'],[.89,'#856841']] as const){
+    ctx.beginPath();for(const p of rim)ctx.lineTo(p.x*scale,p.z*scale);ctx.closePath();ctx.fillStyle=tint;ctx.fill();
+  }
+  for(let i=0;i<500;i++){
+    const a=rand()*Math.PI*2,d=Math.sqrt(rand())*1.19;
+    ctx.fillStyle=rand()>.5?'rgba(191,154,92,.35)':'rgba(56,44,33,.38)';
+    ctx.fillRect(d*Math.cos(a),d*Math.sin(a)*.85,rand()*.084+.019,rand()*.045+.012);
+  }
+  for(let i=0;i<35;i+=5){
+    const p=rim[i];ctx.beginPath();ctx.moveTo(p.x,p.z);ctx.lineTo(p.x*1.32,p.z*1.3+.11);
+    ctx.lineTo(p.x*1.45,p.z*1.5-.08);ctx.lineTo(p.x*1.85,p.z*1.76);
+    ctx.strokeStyle='#454037';ctx.lineWidth=.026;ctx.stroke();
+  }
+  ctx.restore();
   const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy=4;
   const ground = new T.Mesh(new T.PlaneGeometry(42,42),new T.MeshStandardMaterial({map:tex,roughness:1}));
   ground.rotation.x = -Math.PI/2; ground.receiveShadow = true;
@@ -151,6 +171,10 @@ export function landscape(scene:T.Scene,kit:Kit,soft:T.Texture) {
   for(let s of [-1,1]) for(let i=0;i<10;i++) {
     const z=-9+i*1.9+rand()*.43;
     if(Math.abs(z) > 2.3) wood.push([s*(11.8+rand()*1.11),z,1.05+rand()*.5]);
+  }
+  for(let i=0;i<18;i++) {
+    const a=i*2.39996, r=.84+rand()*.24;
+    (i%3===0?grass:rocks).push([4*GRID+r*Math.cos(a),r*.83*Math.sin(a),.41+rand()*.43]);
   }
   batch('alder',wood);batch('verge',grass);batch('stone',rocks);
   const shadow = (x:number,z:number,w:number,d:number) => {
