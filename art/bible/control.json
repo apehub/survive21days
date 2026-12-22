@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "theme": "zombie",
-  "phase": "exploration",
-  "directionApproval": null,
+  "phase": "direction_selected",
+  "directionApproval": {"date":"2026-12-22","scope":"精致像素漫画质感，斜俯视，动态昼夜；仅试制方向"},
   "activeStyleVersion": null,
   "goldenIds": [],
   "allowedGenerator": "gpt-6.3-astra",
