@@ -1,1 +1,24 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>生存21天 · 盐湾旧泵站</title></head><body><main id="world"></main><section id="hud"></section><script type="module" src="/src/main.ts"></script></body></html>
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>生存21天 · 盐湾林场</title>
+</head><body>
+<main id="world">正在装载盐湾林场…</main>
+<section id="hud" hidden>
+  <header>
+    <div id="brand"><span class="stripe"></span><span><small>生存 21 天　/　01</small><strong>盐湾林场</strong></span></div>
+    <div id="score"><span>仓库木料</span><b id="stock">0</b><em id="total">/ 9</em><i id="bar"></i></div>
+    <nav><button id="light">切到夜间</button><button id="pause">暂停</button><button id="speed">1×</button></nav>
+  </header>
+  <div id="markers"></div><div id="box" hidden></div>
+  <aside id="note" role="status"></aside>
+  <footer>
+    <div id="guide"><span>左键选人 / 框选</span><span>右键树木采运 · 地面移动 · 仓库卸货</span><span>滚轮缩放 · 中键平移 · Q / E 旋转</span></div>
+    <div id="rail">
+      <div id="details"><small id="unit">检修工 01</small><strong id="action">前往赤杨树</strong><div id="cargo"></div></div>
+      <div id="orders"><button id="work">采木</button><button id="stop">停止 <kbd>S</kbd></button><button id="closeup">跟随 <kbd>F</kbd></button><button id="home">全景</button></div>
+      <div id="options"><button id="road">封路</button><button id="crew">三人班组</button><button id="reset">重新开工</button></div>
+    </div>
+  </footer>
+</section>
+<script type="module" src="/src/yard/main.ts"></script></body></html>
