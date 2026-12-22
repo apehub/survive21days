@@ -1,19 +1,30 @@
-type Cell = { x: number; y: number }
-type Tree = Cell & { wood: number }
-type Worker = Cell & { id: number; load: number; state: string }
-type Job = { tree: Cell; returning: boolean }
+export type Cell = { x: number; y: number }
+export type Tree = Cell & { wood: number }
+export type Worker = Cell & { id: number; load: number; state: string }
 
-const WIDTH = 12
-const HEIGHT = 10
-const CAPACITY = 4
+type Job =
+  | { kind: 'move'; target: Cell }
+  | { kind: 'deliver'; target?: Cell }
+  | { kind: 'haul'; tree: Cell; returning: boolean; target?: Cell }
+
+type Goal<T extends Cell = Cell> = (cell: Cell) => T | undefined
+type Waiting = { worker: Worker; job: Job; goal: Goal }
+
+export const WIDTH = 12
+export const HEIGHT = 10
+export const CAPACITY = 4
 const directions = [[0, -1], [-1, 0], [1, 0], [0, 1]] as const
+
+function inside({ x, y }: Cell) {
+  return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT
+}
 
 function same(a: Cell, b: Cell) {
   return a.x === b.x && a.y === b.y
 }
 
-function adjacent(a: Cell, b: Cell) {
-  return Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1
+function beside<T extends Cell>(targets: T[]): Goal<T> {
+  return cell => targets.find(t => Math.abs(cell.x - t.x) + Math.abs(cell.y - t.y) === 1)
 }
 
 export class Haul {
@@ -24,12 +35,47 @@ export class Haul {
   stock = 0
   private jobs = new Map<number, Job>()
 
-  order(id: number, x: number, y: number) {
+  private get obstacles() {
+    return [...this.walls, ...this.trees, ...this.depots]
+  }
+
+  // The object of this tick's action, not the next step or next phase.
+  target(id: number): Cell | undefined {
+    const target = this.jobs.get(id)?.target
+    return target && { x: target.x, y: target.y }
+  }
+
+  move(id: number, x: number, y: number): boolean {
     const worker = this.workers.find(w => w.id === id)
-    if (!worker || !this.trees.some(t => same(t, { x, y }) && t.wood > 0)) return
+    const target = { x, y }
+    if (!worker || !inside(target) || this.obstacles.some(c => same(c, target))) return false
+    if (same(worker, target)) {
+      this.stop(id)
+    } else {
+      this.jobs.set(id, { kind: 'move', target })
+      worker.state = 'moving'
+    }
+    return true
+  }
+
+  deliver(id: number): boolean {
+    const worker = this.workers.find(w => w.id === id)
+    if (!worker || !worker.load || !this.depots.length) return false
+    const target = this.route(worker, beside(this.depots))?.target
+    this.jobs.set(id, { kind: 'deliver', target })
+    worker.state = 'returning'
+    return true
+  }
+
+  order(id: number, x: number, y: number): boolean {
+    const worker = this.workers.find(w => w.id === id)
+    const tree = { x, y }
+    if (!worker || !inside(tree) || !this.trees.some(t => same(t, tree) && t.wood > 0)) return false
     const returning = worker.load >= CAPACITY
-    this.jobs.set(id, { tree: { x, y }, returning })
+    const target = returning ? this.route(worker, beside(this.depots))?.target : tree
+    this.jobs.set(id, { kind: 'haul', tree, returning, target })
     worker.state = returning ? 'returning' : 'approaching'
+    return true
   }
 
   stop(id: number) {
@@ -40,27 +86,51 @@ export class Haul {
 
   step() {
     // Stable priority: later workers see both occupied and newly claimed cells.
+    const waiting: Waiting[] = []
     for (const worker of [...this.workers].sort((a, b) => a.id - b.id)) {
       const job = this.jobs.get(worker.id)
-      if (job) this.advance(worker, job)
+      if (!job) continue
+      const goal = this.advance(worker, job)
+      if (goal) waiting.push({ worker, job, goal })
     }
+    if (waiting.length) this.makeRoom(waiting)
   }
 
-  private advance(worker: Worker, job: Job) {
-    const tree = this.trees.find(t => same(t, job.tree) && t.wood > 0)
-    if (!tree && worker.load > 0) job.returning = true
+  // Only a worker that did not move or work can be asked to give way.
+  private advance(worker: Worker, job: Job): Goal | undefined {
+    if (job.kind === 'move') {
+      const goal = (cell: Cell) => same(cell, job.target) ? job.target : undefined
+      const route = this.route(worker, goal)
+      if (!route) {
+        worker.state = 'blocked-move'
+        return goal
+      }
+      if (route.next) Object.assign(worker, route.next)
+      if (same(worker, job.target)) this.stop(worker.id)
+      else worker.state = 'moving'
+      return
+    }
 
-    if (job.returning) {
-      const route = this.route(worker, this.depots)
+    if (job.kind === 'deliver' && !worker.load) {
+      this.stop(worker.id)
+      return
+    }
+    const tree = job.kind === 'haul' ? this.trees.find(t => same(t, job.tree) && t.wood > 0) : undefined
+    if (job.kind === 'haul' && !tree && worker.load > 0) job.returning = true
+    if (job.kind === 'deliver' || job.returning) {
+      const goal = beside(this.depots)
+      const route = this.route(worker, goal)
+      job.target = route?.target
       if (!route) {
         worker.state = this.depots.length ? 'blocked-depot' : 'no-depot'
+        if (this.depots.length) return goal
       } else if (route.next) {
         Object.assign(worker, route.next)
         worker.state = 'returning'
       } else {
         this.stock += worker.load
         worker.load = 0
-        job.returning = false
+        if (job.kind === 'haul') job.returning = false
         worker.state = 'unloading'
       }
       return
@@ -72,13 +142,15 @@ export class Haul {
       worker.state = 'no-trees'
       return
     }
-    const route = this.route(worker, targets)
+    const goal = beside(targets)
+    const route = this.route(worker, goal)
     if (!route) {
+      job.target = tree
       worker.state = 'blocked-tree'
-      return
+      return goal
     }
     const target = route.target
-    job.tree = { x: target.x, y: target.y }
+    job.tree = job.target = { x: target.x, y: target.y }
     if (route.next) {
       Object.assign(worker, route.next)
       worker.state = 'approaching'
@@ -90,24 +162,54 @@ export class Haul {
     job.returning = worker.load === CAPACITY || target.wood === 0
   }
 
-  // BFS ends on a work cell, never on the object. Replan each tick so a
-  // removed depot, a new wall or a vacated cell takes effect immediately.
-  private route<T extends Cell>(worker: Worker, targets: T[]) {
+  // Plan without the stalled workers to find who is blocking whom. Let one
+  // blocker take a real, unoccupied step towards the nearest passing place.
+  private makeRoom(waiting: Waiting[]) {
+    // A finished harvester may still be standing in the only depot entrance.
+    // Explicitly stopped, arrived or manually unloaded workers stay put.
+    const finished = this.workers.filter(w => w.state === 'no-trees').sort((a, b) => a.id - b.id)
+    const stalled = new Set([...waiting.map(w => w.worker), ...finished])
+    if (stalled.size < 2) return
+    const plans = waiting.map(w => ({ ...w, route: this.route(w.worker, w.goal, stalled) }))
+    for (const { route } of plans) {
+      if (!route) continue
+      const onPath = (cell: Cell) => route.path.some(c => same(c, cell))
+      for (const worker of stalled) {
+        if (!onPath(worker)) continue
+        const plan = plans.find(p => p.worker === worker)
+        if (plan && !plan.route) continue
+        const next = this.route(worker, cell => onPath(cell) ? undefined : cell)?.next
+        if (!next) continue
+        Object.assign(worker, next)
+        if (plan?.route) {
+          const { job } = plan
+          job.target = plan.route.target
+          if (job.kind === 'move') worker.state = 'moving'
+          else worker.state = job.kind === 'deliver' || job.returning ? 'returning' : 'approaching'
+        }
+        return
+      }
+    }
+  }
+
+  // Replan every tick so removed depots, new walls and vacated cells take effect.
+  private route<T extends Cell>(worker: Worker, goal: Goal<T>, ignore?: Set<Worker>) {
     const key = (cell: Cell) => cell.y * WIDTH + cell.x
-    const seen = new Set([...this.walls, ...this.trees, ...this.depots, ...this.workers].map(key))
-    const queue: { cell: Cell; next?: Cell }[] = [{ cell: worker }]
+    const seen = new Set([...this.obstacles, ...this.workers.filter(w => !ignore?.has(w))].map(key))
+    const queue: { cell: Cell; parent: number }[] = [{ cell: worker, parent: -1 }]
     for (let i = 0; i < queue.length; i++) {
-      const { cell, next } = queue[i]
-      const target = targets.find(t => adjacent(cell, t))
-      if (target) return { target, next }
+      const { cell } = queue[i]
+      const target = goal(cell)
+      if (target) {
+        const path: Cell[] = []
+        for (let j = i; j > 0; j = queue[j].parent) path.push(queue[j].cell)
+        return { target, next: path.at(-1), path }
+      }
       for (const [dx, dy] of directions) {
-        const x = cell.x + dx
-        const y = cell.y + dy
-        if (x < 0 || x >= WIDTH || y < 0 || y >= HEIGHT) continue
-        const neighbor = { x, y }
-        if (seen.has(key(neighbor))) continue
+        const neighbor = { x: cell.x + dx, y: cell.y + dy }
+        if (!inside(neighbor) || seen.has(key(neighbor))) continue
         seen.add(key(neighbor))
-        queue.push({ cell: neighbor, next: next ?? neighbor })
+        queue.push({ cell: neighbor, parent: i })
       }
     }
   }
