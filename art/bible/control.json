@@ -1,7 +1,8 @@
 {
   "schemaVersion": 1,
   "theme": "zombie",
-  "phase": "direction_selected",
+  "phase": "local_3d_prototype",
+  "local3D": {"authorization":"2026-12-22 用户授权 Blender 与 Three.js 本地脚本制作","brief":"../prompts/yard-3d.md","sample":true,"batch":false,"externalGeneration":false,"reviewOnly":true},
   "directionApproval": {"date":"2026-12-22","scope":"精致像素漫画质感，斜俯视，动态昼夜；仅试制方向"},
   "activeStyleVersion": null,
   "goldenIds": [],

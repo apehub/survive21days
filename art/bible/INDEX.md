@@ -1,6 +1,6 @@
 # 生存21天 · 美术母版工作台
 
-**[试制方向已选，进入分类设计](../prompts/v1.md)｜没有生效的视觉版本｜不允许生成、批产或发布。** 这是制作与审核约定，不是自动执行工具。先读 [工程约束](../../AGENTS.md)。
+**[盐湾林场三维样板](../prompts/yard-3d.md)｜只允许本机 Blender 脚本试制及 Three.js 交互审查，未批准批产、发布或外部生成。** `control.json` 的 `local3D` 仅管本地建模，旧 `permissions` 仅管生成模型。 这是制作与审核约定，不是自动执行工具。先读 [工程约束](../../AGENTS.md)。
 
 | 现在要做什么 | 打开 | 何时结束 |
 |---|---|---|
@@ -17,4 +17,4 @@
 - 继承顺序：项目共用规则 → 题材包 → 类别 → 单项差异。下层只能填允许变化的字段；不能改镜头、单位比例或生成权限。新题材单独绑定样板，不继承丧尸外观。
 - 外部资料只作观察笔记，现有图片留在 `searched-images/`，新来源登记在 `art/references/external/`。不得作为生产母图。原件进 `art/source/`；待审进 `art/review/`；通过后归档到 `art/approved/`；仅发布件进入 `public/assets/`。`tools/art-playground/` 仅预留，当前没有运行程序。
 
-下一步：按[同场试制单](../review/pump-station.md)核对出图能力与样板审批条件。
+当前验收：[同场昼夜](../review/pump-station.md)与[工人连续动作](../review/worker-motion.md)。
