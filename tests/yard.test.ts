@@ -31,7 +31,8 @@ test('world grid round trip, blocked trip, recovery, correct drop face and no do
   assert.equal(s.sim.stock,0);assert.equal(w.load,4);assert.equal(w.state,'blocked-depot');
   assert.ok(s.toggleRoad());
   for(let i=0;i<150;i++){
-    s.step();if(w.state==='unloading')assert.deepEqual([w.x,w.y],[2,4]);
+    const before=s.sim.stock;
+    s.step();if(s.sim.stock>before)assert.deepEqual([w.x,w.y],[2,4]);
   }
   assert.deepEqual(s.deliveries,[4,4,1]);assert.equal(s.sim.stock,9);
 });
