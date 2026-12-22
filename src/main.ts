@@ -3,7 +3,7 @@ import { Hud } from './hud';
 import { View } from './view';
 import { GridView } from './fallback';
 
-const slot = 'saltbay.campaign.1';
+import {save,load} from './save';
 let game = new Game(21), tool = 'search', speed = 0, preferred = 1;
 let message = '选择救援或补给点，搜索后再部署防线。';
 let previous = performance.now(), debt = 0;
@@ -11,19 +11,10 @@ const terminal = () => ['won','lost'].includes(game.s.phase);
 function timing(n: number){ speed = n; previous = performance.now(); debt = 0; }
 function storage(mode: 'save'|'load') {
   try {
-    const raw = localStorage.getItem(slot);
-    if(mode === 'save') {
-      if(raw && JSON.parse(raw).version !== 1) return '存档版本不兼容，未覆盖。';
-      localStorage.setItem(slot, JSON.stringify({version:1, state:game.s}));
-      return '已保存到本浏览器。';
-    }
-    if(!raw) return '本浏览器尚无存档。';
-    const {version,state} = JSON.parse(raw);
-    const candidate = new Game(21);
-    if(version !== 1 || !state || Object.entries(candidate.s).some(([k,v]) => !(k in state) || typeof state[k] !== typeof v || Array.isArray(v)!==Array.isArray(state[k])) ||
-      !['day','night','won','lost'].includes(state.phase) || ![1,2,3].includes(state.day) ||
-      !state.buildings.some((b:{type:string})=>b.type==='core')) return '进度格式不兼容，保留当前局。';
-    candidate.s = state; game = candidate; timing(0); tool = 'search';
+    if(mode === 'save') {save(game,localStorage);return '已保存到本浏览器。';}
+    const candidate=load(localStorage);
+    if(!candidate)return '本浏览器尚无存档。';
+    game=candidate;timing(0);tool=game.s.phase==='night'?'focus':'search';
     return '读档完成，已暂停。';
   } catch { return '无法访问或解析本地存档。请检查浏览器存储权限。'; }
 }
