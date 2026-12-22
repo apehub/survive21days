@@ -10,9 +10,9 @@ const exe=process.argv[2] || ['C:/Program Files/Google/Chrome/Application/chrome
 assert.ok(exe,'Specify a local Chromium executable');
 const html=readFileSync('dist/index.html','utf8');
 assert.equal(html.match(/;base64,Z2xURg/g)?.length,7,'seven embedded GLBs');
-const out=resolve('dist/review');mkdirSync(out,{recursive:true});
+const out=resolve('art/source/checks');mkdirSync(out,{recursive:true});
 // Supply a deterministic frame clock, but run the unmodified production module, renderer and input handlers.
-function bench() {
+function bench(record) {
   const $=id=>document.getElementById(id);
   let callback, now;
   window.requestAnimationFrame=fn=>{callback=fn;return 1;};
@@ -21,6 +21,20 @@ function bench() {
   const samples={};
   function sample(name){
     samples[name]=document.querySelector('canvas').toDataURL('image/png').split(',')[1];
+  }
+  const shot=document.createElement('canvas');shot.width=960;shot.height=540;
+  const pen=shot.getContext('2d');let frameNumber=0;
+  function capture() {
+    if(!record)return;
+    pen.drawImage(document.querySelector('canvas'),0,0,960,540);
+    pen.fillStyle='rgba(14,27,28,.92)';pen.fillRect(16,16,226,48);pen.fillRect(708,16,236,48);
+    pen.fillRect(16,474,394,50);
+    pen.font='bold 19px Microsoft YaHei, sans-serif';pen.fillStyle='#ffcf78';
+    pen.fillText('生存 21 天  /  盐湾林场',32,47);
+    pen.fillText('仓库木料    '+$('stock').textContent+' '+$('total').textContent,730,47);
+    pen.fillStyle='#b2f1d4';pen.fillText($('action').textContent,34,506);
+    pen.fillStyle='#ffdda2';pen.fillText($('cargo').textContent,263,506);
+    samples['trip-'+String(frameNumber++).padStart(3,'0')]=shot.toDataURL('image/jpeg',.88).split(',')[1];
   }
   function pointer(button,x,y,x2=x,y2=y){
     const canvas=document.querySelector('canvas');
@@ -44,19 +58,23 @@ function bench() {
       check($('unit').textContent.includes('01'),'worker hit test');
       const [x,y]=center('.tree',76);pointer(2,x,y);frame();
       check($('action').textContent==='前往赤杨树','tree command: '+$('action').textContent);
-      for(let i=0;i<10;i++)frame();
+      capture();
+      const dt=record?85:170;
+      for(let i=0;i<1700/dt;i++){frame(dt);capture();}
       $('pause').click();frame();sample('day');
-      $('light').click();for(let i=0;i<4;i++)frame();sample('night');
+      $('light').click();for(let i=0;i<4;i++){frame();capture();}sample('night');
       $('light').click();$('pause').click();
       const stock=[];let blocked=false;
-      for(let i=0;i<240;i++) {
-        frame();const action=$('action').textContent, value=Number($('stock').textContent);
+      for(let i=0;i<280;i++) {
+        frame(stock.length?170:dt);const action=$('action').textContent, value=Number($('stock').textContent);
+        if(!stock.length)capture();
         if(action==='挥斧采木'&&!samples['chop']&&$('cargo').textContent.includes('2/4'))sample('chop');
         if(action==='负重返仓'&&!blocked) {
-          check(!value,'early credit');$('road').click();for(let j=0;j<5;j++)frame();
+          check(!value,'early credit');$('road').click();for(let j=0;j<10;j++){frame(85);capture();}
           check($('action').textContent==='返仓道路不通'&&$('cargo').textContent.includes('4/4'),'blocked state');
           sample('blocked');$('road').click();blocked=true;
         }
+        if(value===4&&!stock.length){for(let j=0;j<12;j++){frame(85);capture();}}
         if(value&&value!==stock.at(-1))stock.push(value);
         if(value===9)break;
       }
@@ -77,12 +95,14 @@ function bench() {
   window.addEventListener('load',run);
 }
 const source=resolve(out,'fixture.html');
-writeFileSync(source,html.replace('<head>',()=>`<head><script>(${bench.toString()})()</script>`));
+writeFileSync(source,html.replace('<head>',()=>`<head><script>(${bench.toString()})(${process.env.YARD_RECORD==='1'})</script>`));
 const result=spawnSync(exe,['--headless=new','--no-first-run','--no-default-browser-check','--disable-background-networking','--enable-unsafe-swiftshader','--use-angle=swiftshader','--window-size=1280,800','--force-device-scale-factor=1',`--user-data-dir=${resolve(out,'isolated-profile')}`,'--virtual-time-budget=5000','--dump-dom',pathToFileURL(source).href],{encoding:'utf8',maxBuffer:64*1024*1024,timeout:180000});
 if(result.error)throw result.error;
 const match=result.stdout.match(/<pre id="report">(.*?)<\/pre>/s);
 if(!match)throw Error(`No verification result: ${result.stderr.slice(-900)} ${result.stdout.slice(-460)}`);
 const {samples,...report}=JSON.parse(match[1].replaceAll('&gt;','>').replaceAll('&lt;','<').replaceAll('&amp;','&'));
-for(const [name,data] of Object.entries(samples??{}))writeFileSync(resolve(out,name+'.png'),Buffer.from(data,'base64'));
-console.log(report,Object.keys(samples??{}));
+for(const [name,data] of Object.entries(samples??{}))writeFileSync(resolve(out,name+(name.startsWith('trip-')?'.jpg':'.png')),Buffer.from(data,'base64'));
+const frames=Object.keys(samples??{}).filter(s=>s.startsWith('trip-')).length;
+writeFileSync(resolve(out,'frames.json'),JSON.stringify({frames}));
+console.log(report,frames,Object.keys(samples??{}).filter(s=>!s.startsWith('trip-')));
 assert.ok(!report.error,report.error);
