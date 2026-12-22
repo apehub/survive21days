@@ -1,6 +1,12 @@
 # 生存21天 · Survive21Days
 
-**当前方向：[单位驱动的首日设计](docs/first-day.md)。新版尚未交付。** 旧版没有通过玩法与视觉验收。下方内容仅为技术历史，不再作为开发依据。
+**[打开盐湾林场 · 三维采运样板](art/review/yard/yard-a.html)**（下载原文件后双击，桌面浏览器需开启 WebGL 2）。当前只验证单位指挥、采运和昼夜画面；[完整首日](docs/first-day.md) 尚未完成。下方旧版只作历史存档。
+
+进入场景自动派工。按 S 停下，左键点人或拖框，右键树木采集、地面移动、仓库提前交货。F 跟随，Q / E 转向，滚轮缩放、中键拖动，空格暂停。单人从空仓起步，应依次入库 4、4、1；试试满载时封路、恢复通行。切换班组或重新开工会清空当局进度；三人模式总木料 24。夜间只切换光照，不触发战斗。
+
+开发：Node 22.12+，`npm ci`、`npm run dev`。`npm test` 包括旧版回归和新版独立验收；`npm run build` 输出内嵌 7 个 GLB 的 `dist/index.html`。`node tools/yard-review.mjs` 用本机 Chromium 在隔离目录离屏回放输入并采集画面，必要时传入浏览器可执行文件绝对路径。设环境变量 `YARD_RECORD=1` 后执行同一命令，再用 Blender 后台运行 `tools/blender/encode_trip.py`，可将首趟连续帧编码为审查视频。回放使用固定帧时钟，视频叠加实际任务和库存，不代表实时帧率。
+
+美术复建：`blender -b --factory-startup --python-exit-code 1 -P tools/blender/build_yard.py`（Blender 5.1.2）。脚本在 `tools/blender/`，模型和实测尺寸在 `art/review/yard/`，可编辑场景为本地 `art/source/yard-a.blend`。单项导出可附加 `-- worker`，全量执行才更新尺寸清单和源场景。
 
 当前样板：参考图观察 → [按类别写初稿与优化稿](art/prompts/yard-3d.md) → 本机 Blender 脚本建模 → GLB → Three.js 实测。以职业轮廓和冷暖分区保留漫画气质，不直接使用外部图片或云端生成。样板不等于定稿。
 
@@ -14,7 +20,7 @@
 
 ## 启动与验收
 
-桌面浏览器打开 [离线试玩单文件](release/saltbay.html)（在 GitHub 先下载原文件）。从源码运行：Node 22.12+，`npm ci` → `npm run dev`；`npm test` 运行模拟与存档测试，`npm run build` 生成 `dist/index.html`。首次进入可选暂停布防。建议保留同一浏览器、文件位置或本地地址，否则可能读不到原有手动存档。禁用存储时不保证存读档可用。
+历史版本仅保留 [旧三日离线程序](release/saltbay.html)（已否决，不是当前开发入口）。首次进入可选暂停布防。建议保留同一浏览器、文件位置或本地地址，否则可能读不到原有手动存档。禁用存储时不保证存读档可用。
 
 - 鼠标选工具再点格子，滚轮缩放、拖动平移，空格暂停。缺少 WebGL 时自动切换平面战术图，地址尾加 `#grid` 也可启用。
 - 先搜救和补给，保留口粮。安排伐木，在泵站旁设枪塔；外侧修墙或引诱敌人进入射程。夜间优先集火重敌并用木材修泵站。最后一夜守到倒计时结束获胜。
