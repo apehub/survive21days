@@ -14,7 +14,7 @@
 
 ## 程序规范（单机 Demo）
 
-2026-12-22 用户授权团队独立开发三日试玩版。允许几何占位用于玩法验证，不作为黄金样板，不解除资产生成限制。开发 `npm ci`、`npm run dev`，验收 `npm test`、`npm run build`，离线入口 `dist/index.html`。
+旧版三日试玩保留历史，不沿用几何人物路线。参照[动作审查表](art/review/worker-motion.md)。下列构建入口仍指向旧版，不能用于声明新版已交付。开发 `npm ci`、`npm run dev`，验收 `npm test`、`npm run build`，离线入口 `dist/index.html`。
 
 - 默认提案：Three.js + TypeScript 严格模式 + Vite，浏览器单机，目标设备待用户确认。依赖本地打包，锁定依赖文件；不引入后端、登录、联网对战或运行时生成服务。
 - `src/sim/` 管时钟、实体、网格、资源、寻路、战斗与胜负，禁止依赖 Three.js、浏览器界面或真实时间。固定步长；暂停停止模拟，倍速改变步数；随机性使用显式种子，命令按模拟步和稳定序号排序。
