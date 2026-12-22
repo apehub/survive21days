@@ -35,7 +35,7 @@
         2.76
       ],
       "floor": 0.0,
-      "triangles": 21512,
+      "triangles": 22644,
       "nodes": [
         "depot"
       ]
@@ -59,7 +59,7 @@
         2.4521
       ],
       "floor": 0.0,
-      "triangles": 4356,
+      "triangles": 4320,
       "nodes": [
         "alder"
       ]
@@ -71,18 +71,18 @@
         0.9621
       ],
       "floor": 0.0,
-      "triangles": 493,
+      "triangles": 457,
       "nodes": [
         "stump"
       ]
     },
     "verge": {
       "sizeXYZ": [
-        0.4579,
-        0.2309,
+        0.5459,
+        0.22,
         0.3005
       ],
-      "floor": -0.0029,
+      "floor": 0.0,
       "triangles": 180,
       "nodes": [
         "verge"
@@ -90,7 +90,7 @@
     },
     "stone": {
       "sizeXYZ": [
-        0.5114,
+        0.5556,
         0.1239,
         0.2929
       ],
