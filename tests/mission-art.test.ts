@@ -7,6 +7,7 @@ import {Box3, Mesh} from 'three';
 const models={
   'cast/hero':['hero','head','rifle','satchel','spine','armL','armR','hipL','hipR'],
   'cast/infected':['infected','spine','head','armL','armR','hipL','hipR'],
+  'cast/officer':['officer','spine','head','armL','armR','hipL','hipR'],
   'flight/flight':['transport','hatch','mainRotor','tailRotor','canopy','crate','cargoCanopy'],
   'props/props':['panel','panelLeaf','radio','radioSignal','coil','mine']
 };

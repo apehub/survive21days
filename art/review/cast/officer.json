@@ -1,0 +1,52 @@
+{
+  "id": "mission-officer-v001",
+  "status": "review-only",
+  "date": "2026-12-23",
+  "blender": "5.2.1 LTS",
+  "brief": "../../prompts/mission-cast.md",
+  "source": "../../../tools/blender/mission_officer.py",
+  "forward": "+Z",
+  "up": "+Y",
+  "material": "Yard_canvas",
+  "assets": {
+    "officer": {
+      "sizeXYZ": [
+        1.5211,
+        1.906,
+        0.8375
+      ],
+      "floor": 0.001,
+      "triangles": 18458,
+      "nodes": [
+        "armL",
+        "armR",
+        "head",
+        "hipL",
+        "hipR",
+        "officer",
+        "spine"
+      ],
+      "bytes": 568664
+    }
+  },
+  "neutralPose": {
+    "origin": "feet",
+    "head": [
+      0,
+      1.203,
+      0
+    ],
+    "armR": [
+      -0.307,
+      1.117,
+      0
+    ],
+    "rightIndexTip": [
+      -1.015,
+      1.496,
+      0.502
+    ],
+    "leftHand": "clipboard",
+    "rotations": "identity"
+  }
+}
