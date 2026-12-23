@@ -42,6 +42,11 @@ test('同种子同输入重放、暂停不推进、夜袭生成与主角死亡�
   for(let i=0;i<DAY*2&&!a.report;i++)a.step();
   assert.equal(a.report?.reason,'recall');const t=a.tick;a.step({dx:1});assert.equal(a.tick,t);assert.equal(a.report?.merit,0);
 });
+test('从清晨开始运行 21 个完整昼夜，未发现居民也要移交而非清理',()=>{
+  const g=new Operation();for(let i=0;i<LIMIT-1;i++)g.step();
+  assert.equal(g.report,undefined);g.step();
+  const result=()=>g.report;assert.equal(result()?.reason,'handover');assert.equal(result()?.remaining.length,24);
+});
 test('未接应者也计入21天最终移交；登机尚未离场不计入',()=>{
   const g=start();walk(g,sites[1]);g.interact();assert.ok(g.call(['林小满']));
   g.tick=LIMIT-1;g.step();assert.equal(g.report?.reason,'handover');assert.equal(g.report?.remaining.length,24);

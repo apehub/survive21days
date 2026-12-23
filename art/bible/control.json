@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "theme": "zombie",
   "phase": "local_3d_prototype",
+  "yardFeedback": {"date":"2026-12-23","scope":"用户认可林场三维样板基本操作、美术，以此为依据开展盐湾首图开发；角色、航空与野外设备为本地复建新审查件，不替代母版及发行许可。","briefs":["../prompts/mission-cast.md","../prompts/mission-flight.md","../prompts/mission-props.md"]},
   "local3D": {"authorization":"2026-12-22 用户授权 Blender 与 Three.js 本地脚本制作","brief":"../prompts/yard-3d.md","sample":true,"batch":false,"externalGeneration":false,"reviewOnly":true},
   "directionApproval": {"date":"2026-12-22","scope":"精致像素漫画质感，斜俯视，动态昼夜；仅试制方向"},
   "activeStyleVersion": null,
