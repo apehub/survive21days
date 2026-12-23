@@ -1,0 +1,54 @@
+{
+  "id": "mission-cast-v001",
+  "status": "review-only",
+  "date": "2026-12-23",
+  "blender": "5.2.1 LTS",
+  "brief": "../../prompts/mission-cast.md",
+  "source": "../../../tools/blender/mission_cast.py",
+  "forward": "+Z",
+  "up": "+Y",
+  "material": "Yard_canvas",
+  "assets": {
+    "hero": {
+      "sizeXYZ": [
+        0.948,
+        1.9125,
+        1.7585
+      ],
+      "floor": 0.001,
+      "triangles": 18450,
+      "nodes": [
+        "armL",
+        "armR",
+        "head",
+        "hero",
+        "hipL",
+        "hipR",
+        "pack",
+        "rifle",
+        "satchel",
+        "spine"
+      ],
+      "bytes": 897668
+    },
+    "infected": {
+      "sizeXYZ": [
+        1.0754,
+        1.7596,
+        1.3258
+      ],
+      "floor": 0.002,
+      "triangles": 5640,
+      "nodes": [
+        "armL",
+        "armR",
+        "head",
+        "hipL",
+        "hipR",
+        "infected",
+        "spine"
+      ],
+      "bytes": 167048
+    }
+  }
+}
