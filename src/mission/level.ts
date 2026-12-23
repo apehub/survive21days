@@ -19,7 +19,14 @@ export const buildings = sites.flatMap((s,i)=>{
   const offsets = i===0 ? [[-5,-3]] : [[-3,-5],...[2,4,6].includes(i)?[[6,5]]:[],...i===6?[[7,-7],[-7,6]]:[]];
   return offsets.map(([x,z])=>({x:s.x+x,z:s.z+z,site:s.id}));
 });
-export const roads:[Point,Point][] = [[0,1],[1,2],[1,3],[2,3],[1,4],[2,4],[4,5],[5,6],[2,6],[6,7],[3,7],[3,6]].map(([a,b])=>[sites[a],sites[b]]);
+// Share the same bends between the field, briefing and navigation display.
+const bends:Record<string,Point[]>={
+  'village-clinic':[point(54,-5)],'yard-shop':[point(41,16),point(41,25)],
+  'clinic-town':[point(69,-8),point(70,-2)]
+};
+export const lanes = [[0,1],[1,2],[1,3],[2,3],[1,4],[2,4],[4,5],[5,6],[2,6],[6,7],[3,7],[3,6]]
+  .map(([a,b])=>[sites[a],...(bends[`${sites[a].id}-${sites[b].id}`]??[]),sites[b]]);
+export const roads:[Point,Point][] = lanes.flatMap(line=>line.slice(1).map((p,i):[Point,Point]=>[line[i],p]));
 export const woods:Point[] = [[-7,3],[-5,6],[6,-6],[9,5],[26,-8],[26,6],[30,10],[35,9],[38,-5],[39,9],[44,5],[53,12],[40,-24],[52,-21],[58,-14],[39,24],[55,22],[71,26],[72,-8],[88,-23],[82,-37],[96,-29]].map(([x,z])=>point(x,z));
 export function ground(x:number,z:number) {
   if(x>=10 && x<=27 && Math.abs(z)<=2.5) return true;

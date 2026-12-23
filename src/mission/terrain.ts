@@ -1,18 +1,10 @@
 import * as T from 'three';
 import { seeded, type Kit } from '../yard/field';
-import { buildings, dist, ground, key, landing, point, roads, sites, woods, type Point } from './level';
+import { buildings, dist, ground, key, landing, point, lanes, sites, woods, type Point } from './level';
 
 const tau = Math.PI * 2;
 const west = -18, north = -50, width = 128, depth = 100;
 const pads = sites.map(landing);
-// A few direct connections cut through the corner of a shed. Bend the painted road
-// around its foundation, retaining the exact junctions used by the mission.
-const bends:Record<string,Point[]> = {
-  'village-clinic':[point(54,-5)], 'yard-shop':[point(41,16),point(41,25)],
-  'clinic-town':[point(69,-8),point(70,-2)],
-};
-const siteId=(p:Point)=>sites.find(s=>s.x===p.x&&s.z===p.z)?.id;
-const lanes=roads.map(([a,b])=>[a,...(bends[`${siteId(a)}-${siteId(b)}`]??[]),b]);
 const roof:Record<string,number> = {
   base:0x487f75, yard:0x958044, village:0x99583e, clinic:0x679ba5,
   shop:0x55758f, post:0x737455, town:0x80605b, relay:0x986141,

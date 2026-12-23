@@ -2,7 +2,7 @@ import {buildings,dist,ground,key,landing,roads,roleName,sites,woods,type Point,
 
 type IntelState = {
   hero:Point; seen:ReadonlySet<string>; active:ReadonlySet<string>;
-  people:readonly {name:string;status:string}[]; target:string; archive:boolean;
+  people:readonly {name:string;status:string}[]; target:string; archive:boolean; highRisk?:boolean;
 };
 
 // One metre per cell, north up. Keep the terrain and HTML hit targets on the same projection.
@@ -202,7 +202,7 @@ export function intel(host:HTMLElement,state:IntelState,choose:(id:string)=>void
       <span>${open?'<span class="sb-h" aria-label="撤离区已开通">H</span>':''}</span><span class="sb-brief">${summary}</span><em>${Math.round(dist(hero,s))} m</em></button>`;
   }
   modal.innerHTML=`<style>${css}</style>
-    <div class="sb-top"><strong>战场情报</strong><span class="sb-caption sb-hide">OP–01　/　盐湾行动　·　已暂停</span>
+    <div class="sb-top"><strong>战场情报</strong><span class="sb-caption sb-hide">${state.highRisk?'OP–01H　/　断潮':'OP–01　/　盐湾行动'}　·　已暂停</span>
       <span class="sb-caption sb-away">已撤离</span><span class="sb-stat">${number(saved)} / ${number(people.length)}</span><button class="sb-return">返回行动 <kbd>M</kbd></button></div>
     <div class="sb-main">
       <div class="sb-left">

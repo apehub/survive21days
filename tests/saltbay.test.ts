@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {sites,woods,dist,point,landing,ground,open,pathTo,total,clearLine} from '../src/mission/level';
+import {sites,roads,woods,dist,point,landing,ground,open,pathTo,total,clearLine} from '../src/mission/level';
 import {clock,DAY,finish,LIMIT,type Ledger} from '../src/mission/outcome';
 
 test('8 个站点、24 人均唯一，所有撤离点、资源和入口从泵站可达，岛上仅一座桥',()=>{
@@ -15,6 +15,10 @@ test('8 个站点、24 人均唯一，所有撤离点、资源和入口从泵站
     for(let i=1;i<path.length;i++)assert.ok(clearLine(path[i-1],path[i]));
   }
   assert.deepEqual(pathTo(sites[0],point(18,4)),[]);
+});
+test('战术图与地表共用的公路全程避开海面和建筑',()=>{
+  assert.equal(roads.length,17);
+  for(const [a,b] of roads)assert.ok(clearLine(a,b),`${a.x},${a.z} -> ${b.x},${b.z}`);
 });
 test('满21天为第21夜结束；尚未发现、在营地及登机途中均不可提前算获救',()=>{
   assert.equal(clock(0).day,1);assert.equal(clock(DAY*.6).night,1);assert.equal(clock(DAY).night,0);
