@@ -1,0 +1,293 @@
+import {clearLine,dist,key,landing,nearest,open,pathTo,point,sites,woods,type Point,type Role,type Site} from './level';
+import {clock,DAY,finish,HZ,type Ledger} from './outcome';
+
+export type Action='idle'|'shoot'|'melee'|'chop'|'carry';
+export type Input={dx?:number;dz?:number;aim?:Point;shoot?:boolean;melee?:boolean;sprint?:boolean};
+export type Order='follow'|'hold'|'move'|'harvest'|'build';
+export type Device='fence'|'mine'|'coil';
+export const devices={fence:{label:'路障',cost:3},mine:{label:'感应雷',cost:2},coil:{label:'电网',cost:4}};
+export const supply=point(3,.6), panel=point(1,-4),radio=point(5,-3),barricade=point(9,0);
+export const setup=[{...supply,label:'领取空投装备'},{...panel,label:'展开太阳能组件'},{...radio,label:'激活通信终端'},{...barricade,label:'布设桥头路障'}];
+export const flightTicks=HZ*12;
+const actor=(p:Point,hp:number)=>({...point(p.x,p.z),hp,max:hp,yaw:0,walking:false,action:'idle' as Action,cool:0,hit:0,route:[] as Point[],goal:'',stuck:0});
+export type Actor=ReturnType<typeof actor>;
+export type Person=Actor & Ledger & {role:Role;site:string;order:Order;dest?:Point;log:number;work:number;ammo:number;stock:string};
+export type Fort=Point & {type:Device;hp:number;ready:boolean;cost:number;builder:string;cool:number};
+export type Enemy=Actor & {alert:number;fast:boolean};
+export type Trace=Point & {end:Point;age:number;type:'shot'|'slash'|'shock'|'burst'};
+const yaw=(a:Point,b:Point)=>Math.atan2(b.x-a.x,b.z-a.z);
+export const facing=(v:Actor,d:number)=>point(v.x+Math.sin(v.yaw)*d,v.z+Math.cos(v.yaw)*d);
+const circle=(p:Point,i:number,r:number)=>point(p.x+Math.cos(i)*r,p.z+Math.sin(i)*r);
+const present=(s:Person)=>s.status==='field'||s.status==='boarding';
+function vacant(p:Point,r=2,skip=0){
+  for(let i=0;i<28;i++){
+    const n=circle(p,skip+i*2.4,r);
+    if(open(n.x,n.z))return n;
+  }
+  return point(p.x,p.z);
+}
+function face(a:Actor,p:Point) {if(dist(a,p)>.001)a.yaw=yaw(a,p);}
+function stepActor(a:Actor){
+  a.walking=false;if(a.stuck>0)a.stuck--;
+  if(a.hit>0)a.hit--;if(a.cool>0)a.cool--;
+  if(!a.cool)a.action='idle';
+}
+function stride(a:Actor,p:Point,speed:number) {
+  const d=dist(a,p);if(d<.001)return;
+  const m=Math.min(1,speed/HZ/d),x=a.x+(p.x-a.x)*m,z=a.z+(p.z-a.z)*m;
+  if(open(x,a.z)){a.walking||=Math.abs(x-a.x)>.001;a.x=x;}
+  if(open(a.x,z)){a.walking||=Math.abs(z-a.z)>.001;a.z=z;}
+}
+// Cache waypoints. A moving goal only invalidates a route after crossing a metre boundary.
+function go(a:Actor,p:Point,speed:number,reach=.25) {
+  if(dist(a,p)<=reach)return true;
+  const id=key(p);
+  if(!a.stuck && (a.goal!==id||!a.route.length)){
+    a.route=pathTo(a,p);a.goal=id;a.stuck=a.route.length?5:30;
+  }
+  const next=a.route[0];if(!next)return false;
+  face(a,next);stride(a,next,speed);
+  if(dist(a,next)<.06)a.route.shift();
+  if(!a.walking){a.goal='';a.stuck=0;}
+  return false;
+}
+export class Operation {
+  tick=0;phase=0;kills=0;stock=5;archive=false;reload=0;mag=24;ammo=72;meds=2;
+  hero=actor(sites[0],120);seen=new Set<string>();active=new Set<string>();
+  people:Person[]=[];enemies:Enemy[]=[];forts:Fort[]=[];effects:Trace[]=[];
+  trees=woods.map(p=>({...p,wood:12}));
+  report?:ReturnType<typeof finish>;
+  flight?:{site:Site;elapsed:number;names:string[]};
+  target='yard';message='';messageUntil=0;events:string[]=[];
+  private lastCell='';
+  constructor(loadout:'ammo'|'medical'='ammo',rank=0,private seed=1729){
+    this.ammo+=Math.min(5,Math.max(0,Math.floor(rank)))*12;
+    if(loadout==='ammo')this.ammo+=36;else this.meds+=2;
+    for(const s of sites){
+      s.roster.forEach(([name,role],i)=>this.people.push({...actor(vacant(s,1.8,i*1.33),role==='guard'?105:70),role,name,site:s.id,status:'lost',order:'follow',work:0,log:0,ammo:role==='guard'?90:0,stock:s.id}));
+      for(let i=0;i<s.danger;i++)this.spawn(s,4+this.rand()*5,s.danger>=4&&i%3===1);
+    }
+    this.explore();
+  }
+  private rand(){this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0;return this.seed/4294967296;}
+  get time(){return clock(this.tick);}
+  get site(){return nearest(sites,this.hero);}
+  get pad(){const list=sites.filter(s=>this.active.has(s.id));return list.length?nearest(list,this.hero):sites[0];}
+  get destination():Point {return setup[this.phase]??sites.find(s=>s.id===this.target)??this.pad;}
+  get ready(){return this.phase===setup.length;}
+  get canFly(){return this.ready&&this.active.has(this.pad.id)&&dist(this.hero,landing(this.pad))<=9;}
+  eligible(s=this.pad){return this.people.filter(p=>p.status==='field'&&dist(p,landing(s))<=10);}
+  say(text:string){this.message=text;this.messageUntil=this.tick+HZ*5;this.events.unshift(text);this.events.length=Math.min(this.events.length,8);return false;}
+  private explore(){
+    const k=key(this.hero);if(k===this.lastCell)return;this.lastCell=k;
+    const cx=Math.round(this.hero.x),cz=Math.round(this.hero.z);
+    for(let x=cx-14;x<=cx+14;x++)for(let z=cz-14;z<=cz+14;z++)if((x-cx)**2+(z-cz)**2<=196)this.seen.add(`${x},${z}`);
+  }
+  private spawn(p:Point,r:number,fast:boolean){
+    const pos=vacant(p,r,this.rand()*Math.PI*2);
+    this.enemies.push({...actor(pos,fast?48:68),alert:0,fast});
+  }
+  get prompt(){
+    if(!this.ready)return setup[this.phase].label;
+    const s=this.site;
+    if(dist(this.hero,s)<4&&!this.active.has(s.id))return '接应人员 · '+s.name;
+    return this.canFly?'呼叫运输机':'';
+  }
+  interact(){
+    if(this.report)return false;
+    if(!this.ready){
+      const task=setup[this.phase];if(dist(this.hero,task)>3.5)return this.say('靠近目标再按 E · '+task.label);
+      this.phase++;
+      if(this.ready){this.active.add('base');this.forts.push({...barricade,type:'fence',hp:170,ready:true,cost:0,builder:'',cool:0});}
+      this.say(this.ready?'通信建立 · 向东过桥，前往林场接应小满':`已完成：${task.label}`);return true;
+    }
+    const s=this.site;
+    if(this.active.has(s.id)||dist(s,this.hero)>=4)return this.say('靠近站点信号点按 E 接应；已开通的站点按 X 调度运输机');
+    this.active.add(s.id);
+    for(const p of this.people)if(p.site===s.id&&p.status==='lost')p.status='field';
+    this.ammo+=s.id==='post'?96:36;this.meds+=s.id==='clinic'?4:1;
+    if(s.id==='shop'){this.archive=true;this.stock+=6;}
+    this.say(s.story);
+    const pending=sites.filter(a=>!this.active.has(a.id));this.target=pending.length?nearest(pending,this.hero).id:s.id;
+    return true;
+  }
+  call(names:string[]){
+    if(this.report||this.flight)return false;
+    const site=this.pad,available=this.eligible(site);
+    if(!this.canFly||!names.length||names.length>4||new Set(names).size!==names.length||!names.every(n=>available.some(p=>p.name===n)))return this.say('名单无效 · 每班最多 4 人，仅可接走停机区附近的队员');
+    this.flight={site,elapsed:0,names:[...names]};
+    for(const p of available)if(names.includes(p.name)){this.release(p);p.status='boarding';p.dest=landing(site);}
+    this.say(`运输机已起飞 · 请掩护 ${names.length} 人到达 H 区`);return true;
+  }
+  private depart(){
+    const f=this.flight;if(!f)return;
+    f.elapsed++;
+    if(f.elapsed===Math.floor(flightTicks*.7)){
+      for(const p of this.people)if(p.status==='boarding'&&dist(p,landing(f.site))>2){p.status='field';p.order='hold';}
+    }
+    if(f.elapsed>=flightTicks){
+      let count=0;
+      for(const p of this.people)if(p.status==='boarding'){p.status='safe';count++;}
+      this.flight=undefined;this.say(`运输机已离场 · 确认撤出 ${count} 人${count<f.names.length?'，请核对留守名单':''}`);
+    }
+  }
+  aboard(p:Person){return p.status==='boarding'&&!!this.flight&&this.flight.elapsed>=Math.floor(flightTicks*.7);}
+  private release(p:Person){
+    const f=this.forts.find(f=>!f.ready&&f.builder===p.name);
+    if(f){this.forts.splice(this.forts.indexOf(f),1);this.stock+=f.cost;}
+    p.dest=undefined;p.route=[];p.goal='';p.work=0;p.stuck=0;
+  }
+  order(names:string[],order:Exclude<Order,'build'>,dest?:Point){
+    if(this.report||!this.ready)return false;
+    if(order==='move'&&(!dest||!open(dest.x,dest.z)||!this.seen.has(key(dest))))return this.say('目的地未探索或不能通行');
+    let n=0;
+    for(const p of this.people){
+      if(!names.includes(p.name)||p.status!=='field')continue;
+      if(order==='harvest'&&p.role!=='worker'&&p.role!=='civilian')continue;
+      if(order==='harvest'&&!p.log&&!this.trees.some(t=>t.wood&&this.seen.has(key(t))))continue;
+      this.release(p);p.order=order;p.dest=dest?point(dest.x,dest.z):undefined;
+      if(order==='harvest'&&dest){const t=nearest(this.trees,dest);p.dest=t.wood&&this.seen.has(key(t))?t:undefined;}
+      n++;
+    }
+    if(!n)return this.say('没有符合条件的人员或可用树木');
+    this.say(`${n} 人已接令 · `+({follow:'跟随',move:'前往指定位置',harvest:'采木并运到最近站点',hold:'原地守备'}[order]));return true;
+  }
+  build(type:Device,p:Point,names:string[]){
+    if(this.report||!this.ready)return false;
+    const worker=this.people.find(a=>a.status==='field'&&a.role==='worker'&&a.order!=='build'&&(!names.length||names.includes(a.name)));
+    if(!worker)return this.say('需要一名空闲的工人 · 可先在指挥面板选择');
+    if(!open(p.x,p.z)||!this.seen.has(key(p))||dist(p,this.hero)>12||sites.some(s=>dist(p,landing(s))<2.7)||this.forts.some(f=>dist(f,p)<1.8))return this.say('选址无效 · 请选择身边已探索的空地，避开停机位');
+    const cost=devices[type].cost;if(this.stock<cost)return this.say(`木材不足 · 需要 ${cost} 木`);
+    this.release(worker);this.stock-=cost;worker.order='build';worker.dest=point(p.x,p.z);
+    this.forts.push({...worker.dest,type,hp:type==='fence'?170:90,cost,builder:worker.name,ready:false,cool:0});
+    this.say(`${worker.name} 前往施工 · ${devices[type].label}`);return true;
+  }
+  private job(p:Person,i:number){
+    if(p.order==='build'&&p.dest){
+      if(go(p,p.dest,3.9,1.2)){
+        face(p,p.dest);p.action='chop';
+        if(++p.work>=HZ*2){
+          const f=this.forts.find(f=>f.builder===p.name&&!f.ready);if(f){f.ready=true;this.say(`${devices[f.type].label} 已启用`);}
+          p.order='hold';p.work=0;
+        }
+      }return;
+    }
+    if(p.order==='harvest'){
+      const size=p.role==='worker'?4:2;
+      const available=this.trees.filter(t=>t.wood>0&&this.seen.has(key(t)));
+      if(p.log>=size||(!available.length&&p.log)){
+        p.action='carry';const site=nearest(sites.filter(s=>this.active.has(s.id)),p);
+        if(go(p,site,3,1.5)){this.stock+=p.log;this.say(`${p.name} 运回 ${p.log} 木 · ${site.name}`);p.log=0;p.work=0;}
+      }else if(available.length){
+        const t=available.find(t=>t===p.dest)??nearest(available,p);p.dest=t;
+        if(go(p,t,4,1.1)){
+          face(p,t);p.action='chop';
+          if(++p.work>=HZ*.6){t.wood--;p.log++;p.work=0;}
+        }
+      }else p.order='hold';
+      return;
+    }
+    if(p.order==='move'&&p.dest){if(go(p,p.dest,4.6,.45))p.order='hold';}
+    else if(p.order==='follow'){
+      const dest=vacant(this.hero,1.45+(i%3)*.66,i*2.4);
+      go(p,dest,5.8,.56);
+    }
+  }
+  heal(){
+    if(this.report||!this.meds||this.hero.hp>=this.hero.max)return false;
+    this.meds--;this.hero.hp=Math.min(this.hero.max,this.hero.hp+55);this.say('使用急救包 · 恢复生命');return true;
+  }
+  reloadGun(){if(!this.report&&this.phase&&this.ammo&&this.mag<24&&!this.reload)this.reload=HZ;}
+  private hit(a:Actor,damage:number){a.hit=5;a.hp=Math.max(0,a.hp-damage);}
+  private trace(a:Point,end:Point,type:Trace['type']){this.effects.push({...point(a.x,a.z),end:point(end.x,end.z),age:0,type});}
+  private fire(a:Actor,melee:boolean){
+    const limit=melee?2.55:15, dx=Math.sin(a.yaw),dz=Math.cos(a.yaw);
+    let end=facing(a,limit), closest=limit, victim:Enemy|undefined;
+    for(const e of this.enemies){
+      const d=dist(a,e);if(e.hp<=0||d>limit)continue;
+      if(!melee&&d<22)e.alert=HZ*5;
+      const f=(e.x-a.x)*dx+(e.z-a.z)*dz;
+      if(f<0||!clearLine(a,e))continue;
+      if(melee){if(f>=d*.25)this.hit(e,50);}
+      else if(d<closest&&Math.abs((e.x-a.x)*dz-(e.z-a.z)*dx)<.66+d*.035){closest=d;victim=e;}
+    }
+    if(victim){this.hit(victim,37);end=victim;}
+    if(!victim&&!melee){for(let i=1;i<limit;i+=.25){const p=facing(a,i);if(!open(p.x,p.z)){end=p;break;}}}
+    this.trace(a,end,melee?'slash':'shot');a.action=melee?'melee':'shoot';a.cool=melee?13:6;
+  }
+  private control(input:Input){
+    const h=this.hero;stepActor(h);
+    const dx=input.dx??0,dz=input.dz??0,len=Math.max(1,Math.hypot(dx,dz));
+    if(dx||dz){const target=point(h.x+dx/len,h.z+dz/len);face(h,target);stride(h,target,input.sprint?8:5.6);this.explore();}
+    if(input.aim)face(h,input.aim);
+    if(this.reload&&!--this.reload){const n=Math.min(24-this.mag,this.ammo);this.ammo-=n;this.mag+=n;}
+    if(!this.phase||h.cool)return;
+    if(input.melee)this.fire(h,true);
+    else if(input.shoot&&!this.reload&&this.mag){this.mag--;this.fire(h,false);if(!this.mag)this.reloadGun();}
+  }
+  private crew(){
+    this.people.forEach((p,i)=>{
+      if(!present(p)||this.aboard(p))return;stepActor(p);
+      if(p.status==='boarding'){go(p,p.dest!,5.5,.8);return;}
+      const e=this.enemies.length?nearest(this.enemies,p):undefined;
+      if(p.role==='medic'&&this.tick%HZ===0){
+        const hurt=[this.hero,...this.people.filter(p=>present(p)&&!this.aboard(p))].find(a=>a.hp>0&&a.hp<a.max&&dist(p,a)<6);
+        if(hurt)hurt.hp=Math.min(hurt.max,hurt.hp+6);
+      }
+      if(e&&p.role==='guard'&&dist(p,e)<11&&p.ammo&&clearLine(p,e)){
+        face(p,e);if(!p.cool){this.fire(p,false);p.cool=16;p.ammo--;}
+      }else if(e&&dist(p,e)<1.9){
+        face(p,e);if(!p.cool){this.fire(p,true);p.cool=25;}
+      }else if(e&&dist(p,e)<5&&(p.order==='harvest'||p.order==='build')){
+        const shelter=nearest([this.hero,...sites.filter(s=>this.active.has(s.id))],p);
+        go(p,shelter,5,.7);if(p.log)p.action='carry';
+      }else this.job(p,i);
+    });
+  }
+  private hostile(){
+    const targets=[this.hero,...this.people.filter(p=>present(p)&&!this.aboard(p))];
+    for(const f of this.forts){
+      if(f.cool)f.cool--;
+      if(!f.ready||f.hp<=0||f.type==='fence'||f.cool)continue;
+      if(!this.enemies.some(e=>e.hp>0&&dist(e,f)<2))continue;
+      for(const e of this.enemies)if(dist(e,f)<(f.type==='mine'?4:2.5))this.hit(e,f.type==='mine'?120:24);
+      if(f.type==='mine')f.hp=0;else{f.cool=HZ;f.hp-=5;}
+      this.trace(f,f,f.type==='mine'?'burst':'shock');
+    }
+    const dark=this.time.night;
+    for(const e of this.enemies){
+      if(e.hp<=0)continue;stepActor(e);if(e.alert)e.alert--;
+      const tgt=nearest(targets,e),d=dist(e,tgt);
+      if(!e.alert&&d>7+dark*5)continue;
+      if(d<7)e.alert=HZ*4;
+      const wall=this.forts.find(f=>f.type==='fence'&&f.ready&&f.hp>0&&dist(f,e)<1.65);
+      if(wall||(d<=1.45&&clearLine(e,tgt))){
+        face(e,wall??tgt);
+        if(e.cool===0){
+          if(wall)wall.hp-=9;else this.hit(tgt,e.fast?7:10);
+          e.cool=HZ;e.action='melee';
+        }
+      }else go(e,tgt,(e.fast?3.3:1.8)+dark*.65,.75);
+    }
+    for(const p of this.people)if(present(p)&&p.hp<=0){this.release(p);p.status='dead';this.say(`${p.name} 阵亡 · 已更新撤离名单`);}
+    this.forts=this.forts.filter(f=>f.hp>0);
+    const living=this.enemies.filter(e=>e.hp>0);this.kills+=this.enemies.length-living.length;this.enemies=living;
+  }
+  private raid(){
+    if(!this.ready||this.tick%DAY!==DAY*.5)return;
+    const s=this.site;
+    const n=Math.min(12,2+this.time.day);
+    for(let i=0;i<n;i++){
+      const center=s.id==='base'?point(25,0):this.hero;
+      this.spawn(center,s.id==='base'?1.8:13,i%4===3);this.enemies.at(-1)!.alert=HZ*30;
+    }
+    this.say(`夜袭 · ${s.name} 附近有 ${n} 个移动信号`);
+  }
+  step(input:Input={}){
+    if(this.report)return;
+    this.tick++;
+    this.effects=this.effects.filter(e=>++e.age<(e.type==='shot'?4:10));
+    this.control(input);this.raid();this.crew();this.hostile();this.depart();
+    this.report=finish(this.tick,this.hero.hp,this.people,this.kills,this.archive);
+  }
+}
