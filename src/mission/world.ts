@@ -5,6 +5,7 @@ import {loadKit,shadeTexture,stain} from '../yard/field';
 import {loadCast} from './cast';
 import {createFlight} from './flight';
 import {createTerrain} from './terrain';
+import {orders} from './orders';
 import {dist,key,landing,point,type Point,sites} from './level';
 import {Operation,archiveBox,flightTicks,panel,radio,type Actor,type Fort,type Trace} from './operation';
 import {HZ} from './outcome';
@@ -25,6 +26,10 @@ export async function world(host:HTMLElement){
   const cast=await loadCast(kit,soft),terrain=createTerrain(scene,kit,soft);
   setAt(flight.searchCase,archiveBox);scene.add(flight.searchCase);
   const canvas=renderer.domElement;
+  const showOrders=await orders(cast('hero').root,soft);
+  function briefing(stage:HTMLElement,now:number){
+    showOrders(renderer,stage,now,canvas.parentElement!==stage);
+  }
   canvas.setAttribute('aria-label','盐湾行动，WASD 移动，鼠标瞄准，E 交互，M 查看周边情报');
   renderer.setPixelRatio(Math.min(1.5,window.devicePixelRatio));renderer.setSize(innerWidth,innerHeight);
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
@@ -162,7 +167,13 @@ export async function world(host:HTMLElement){
     reticle.visible=!!cursor&&!room&&!air;if(cursor)setAt(reticle,cursor,.095);
     showTraces(g);renderer.render(scene,camera);
   }
+  function field(){
+    if(canvas.parentElement===host)return;
+    host.replaceChildren(canvas);renderer.setSize(innerWidth,innerHeight);
+  }
   host.replaceChildren(canvas);
-  return {draw,canvas,project,unproject,aim,resize:()=>renderer.setSize(innerWidth,innerHeight),
+  return {draw,canvas,project,unproject,aim,briefing,field,resize:()=>{
+    if(canvas.parentElement===host)renderer.setSize(innerWidth,innerHeight);
+  },
     scale:(delta:number)=>{zoom=T.MathUtils.clamp(zoom*Math.exp(-delta*.0012),.68,1.86);},reset:()=>{zoom=1;}};
 }

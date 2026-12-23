@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const bin=process.argv[2]||['C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','/usr/bin/chromium'].find(existsSync);
 assert.ok(bin,'Pass a local Chromium path');
 const html=readFileSync('dist/index.html','utf8');
-assert.equal(html.match(/;base64,Z2xURg/g)?.length,11);
+assert.equal(html.match(/;base64,Z2xURg/g)?.length,12);
 assert.ok(!/<script[^>]+src=|<link[^>]+stylesheet/.test(html));
 const out=resolve('art/source/checks/mission');mkdirSync(out,{recursive:true});
 function review(veteran){
@@ -48,7 +48,13 @@ function review(veteran){
         finish();return;
       }
       sample('room');click('accept-op');frame();check(!!$('launch-op'),'briefing');
-      click('launch-op');frame(6);sample('drop');tap('Space');frame();click('confirm-op');frame();sample('day');
+      check(document.querySelector('.sb-stage canvas')===c,'briefing renders in the monitor');
+      frame(5);sample('orders');click('sb-back');frame();
+      check($('world').contains(c)&&!!$('accept-op'),'return from briefing restores live feed');
+      click('accept-op');frame();
+      click('launch-op');frame(6);check($('world').contains(c)&&c.clientWidth===innerWidth,'full width landing camera');sample('drop');
+      tap('Space');frame();check($('watch').inert&&document.activeElement===$('confirm-op'),'briefing input isolated');
+      click('confirm-op');frame();check(!$('watch').inert,'controls restored');sample('day');
       click('op-intel');const map=$('hangar').querySelector('dialog[open]');check(!!map,'intel');
       map.querySelector('.sb-row[data-site="post"]').click();check(map.querySelector('.sb-file').innerText.includes('失联小队')&&!map.innerText.includes('周远'),'no identity leak');
       map.querySelector('.sb-go').click();check(!$('hangar').firstElementChild,'confirm navigation');tap('KeyM');

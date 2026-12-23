@@ -96,7 +96,7 @@ function briefing(rank: number, highRisk: boolean) {
   const mission = highRisk ? exercise : standard;
   const orders = highRisk
     ? `“盐湾有更多游荡感染者，每晚再增 3 只。两名护卫随你空降，不计入 ${total} 人名单。接上林场夜班，别让他们掉队。”`
-    : `“这次由你单人空降。先在泵站岛恢复通信，再向东过桥，接应林场夜班。登记册上有 ${total} 个人。能多带一个回来，就多带一个。”`;
+    : `“你的任务是营救临江市盐湾的 ${total} 名居民。你单人空降，先在泵站岛恢复通信，再向东过桥，接应林场夜班。运输机会按你的名单分批接人。”`;
   const counts = Object.entries({civilian: '平民', worker: '工人', medic: '医生', guard: '护卫'})
     .map(([role, label]) => `<span>${label} <b>${roster.filter(([, r]) => r === role).length}</b></span>`).join('');
   return `<div class="sb-content">
@@ -112,7 +112,7 @@ function briefing(rank: number, highRisk: boolean) {
       <dl class="sb-notes">
         <div><dt>落地</dt><dd>靠近空投按 E 领取装备，按指引完成部署。</dd></div>
         <div><dt>空运</dt><dd>在站点接应人员，靠近 H 区按 X 选人，每班最多 4 人。</dd></div>
-        <div><dt>支线</dt><dd>前往汽修厂，回收工程档案。</dd></div>
+        <div><dt>支线</dt><dd>接应汽修厂人员后，到棚前橙箱按 E 搜索工程档案。</dd></div>
         ${highRisk ? '<div><dt>军功</dt><dd>生还另奖行动评分的 50%，向下取整。</dd></div>' : ''}
       </dl>
     </div>
@@ -126,7 +126,7 @@ function briefing(rank: number, highRisk: boolean) {
     </div>
   </div>
   <div class="sb-aside">
-    <div class="sb-monitor sb-stage">
+    <div class="sb-monitor sb-stage" data-operation="${mission.code}" role="img" aria-label="将军在盐湾作战大屏前向精英战士指示空降点和林场方向">
       <div class="sb-live">作战室 / 将军简报</div>
     </div>
     <div class="sb-info">

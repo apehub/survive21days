@@ -34,7 +34,7 @@ async function start(){
   function flush(){keys.clear();shot=swing=tap=bash=false;drag=undefined;ui?.drag();acc=0;}
   function launch(kit:Loadout,highRisk:boolean){
     flush();g=new Operation(kit,Math.min(5,Math.floor(record.merit/100)),1729,highRisk);
-    stage='drop';drop=0;cursor=undefined;watch.hidden=true;view.reset();stamp=performance.now();
+    stage='drop';drop=0;cursor=undefined;watch.hidden=true;view.reset();view.field();stamp=performance.now();
     brief.replaceChildren();get('local-warning').hidden=true;
   }
   function lounge(report?:Report){
@@ -82,7 +82,9 @@ async function start(){
   function frame(now:number){
     const dt=Math.max(0,Math.min((now-stamp)/1000,.2));stamp=now;
     if(stage==='room'){
-      if(dirty){view.draw(g,'room',new Set(),0);dirty=false;}
+      const screen=brief.querySelector<HTMLElement>('.sb-stage');
+      if(screen){view.briefing(screen,now);dirty=true;}
+      else if(dirty){view.field();view.draw(g,'room',new Set(),0);dirty=false;}
     }else if(stage==='drop'){
       drop=Math.min(1,drop+dt/3);view.draw(g,'drop',new Set(),drop);if(drop>=1)land();
     }else if(ui){
