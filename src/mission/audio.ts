@@ -1,10 +1,10 @@
 import {dist} from './level';
-import {flightTicks,type Operation,type Trace,type Fort} from './operation';
+import {approach,touchdown,doorsClose,type Operation,type Trace,type Fort} from './operation';
 import {DAY} from './outcome';
 
 type Mode='room'|'drop'|'play'|'paused';
 type Cue=Trace['type']|'focus'|'escort'|'switch'|'eject'|'loaded'|'hurt'|'aid'|'loss'|'stock'|'built'|
-  'check'|'contact'|'archive'|'call'|'land'|'lift'|'safe'|'raid'|'chute'|'crate';
+  'check'|'contact'|'archive'|'call'|'approach'|'land'|'lift'|'safe'|'raid'|'chute'|'crate';
 
 // Layer short envelopes into a mono sample once per cue. No oscillators, loops or timers survive playback.
 function synth(ctx:AudioContext,cue:Cue){
@@ -55,6 +55,7 @@ function synth(ctx:AudioContext,cue:Cue){
     case 'contact':note(0,392);note(.089,494);note(.17,587,.058,.31);break;
     case 'archive':note(0,659);note(.08,784);note(.16,988,.045,.24);break;
     case 'call':layer(0,.32,3600,1800,.053,'noise');note(.024,880);note(.139,660);break;
+    case 'approach':layer(0,.96,190,660,.26,'rotor',.31);layer(.32,.67,430,820,.32,'rotor',.22);break;
     case 'land':layer(0,.65,670,330,.34,'rotor',.09);knock(.12,118);break;
     case 'lift':knock(0,136);layer(.04,.82,330,1150,.35,'rotor',.18);break;
     case 'safe':note(0,392);note(.12,587);note(.22,784,.055,.35);break;
@@ -157,8 +158,9 @@ export function soundscape(){
     if(now.safe>before.safe)play('safe');
     if(now.flight){
       if(now.flight!==before.flight)play('call');
-      if(before.elapsed<flightTicks*.35&&now.elapsed>=flightTicks*.35)play('land');
-      if(before.elapsed<flightTicks*.7&&now.elapsed>=flightTicks*.7)play('lift');
+      if(before.elapsed<approach&&now.elapsed>=approach)play('approach');
+      if(before.elapsed<touchdown&&now.elapsed>=touchdown)play('land');
+      if(before.elapsed<doorsClose&&now.elapsed>=doorsClose)play('lift');
     }
     // Match Operation.raid, including frames that advanced several simulation ticks.
     if(before.ready&&Math.floor(now.tick/DAY+.5)>Math.floor(before.tick/DAY+.5))play('raid');

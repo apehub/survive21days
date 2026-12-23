@@ -1,6 +1,6 @@
 import {dist,key,roleName,sites,landing, type Point} from './level';
-import {archiveBox,devices,flightTicks,Operation,setup,specialties,weapons,type Device,type Person} from './operation';
-import {HZ} from './outcome';
+import {archiveBox,devices,flightTicks,flightPhase,touchdown,doorsClose,Operation,setup,specialties,weapons,type Device,type Person} from './operation';
+import {HZ,clock,LIMIT} from './outcome';
 import {intel} from './intel';
 import './game.css';
 
@@ -8,6 +8,10 @@ const two=(n:number)=>String(n).padStart(2,'0');
 const get=(id:string)=>document.getElementById(id)!;
 const write=(id:string,value:string)=>{const el=get(id);if(el.textContent!==value)el.textContent=value;};
 const fmt=(n:number)=>`${two(Math.floor(n/60))}:${two(n%60)}`;
+const eta=(now:number,left:number)=>{
+  const arrival=clock(now+left);
+  return (arrival.minute<clock(now).minute?'次日 ':'')+fmt(arrival.minute);
+};
 const job=(p:Person)=>p.status==='boarding'?'候机':({build:'施工',harvest:p.log?'背运 '+p.log:'采集',follow:'跟随',move:'移动',hold:'守备'}[p.order]);
 const button=(id:string,title:string,k='')=>`<button data-op="${id}" id="op-${id}">${title}${k?` <kbd>${k}</kbd>`:''}</button>`;
 const isDevice=(id:string):id is Device=>Object.hasOwn(devices,id);
@@ -18,7 +22,7 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
   const notice=(s:string)=>{toast=s;until=performance.now()+2600;previousSignal=g.message;};
   root.innerHTML=`<div class="topline"><div class="strip"><div><small id="op-sun"></small><div class="code" id="op-day"></div></div><i class="pipe"></i><div><small>安全撤离</small><div class="code mint" id="op-saved"></div></div><i class="pipe compact-hide"></i><div class="compact-hide"><small>阵亡 / 待撤</small><div id="op-lost"></div></div></div>
     <div class="strip">${button('intel','情报','M')}${button('speed','1×')}${button('pause','暂停')}${button('audio','音效')}${button('help','?')}</div></div>
-    <div class="objective pane" id="op-objective"><small id="op-sector"></small><strong id="op-task"></strong><em id="op-desc"></em></div>
+    <div class="objective pane" id="op-objective"><small id="op-sector"></small><strong id="op-task"></strong><em id="op-desc"></em><progress id="op-transit" aria-label="直升机飞抵进度" max="${touchdown}" value="0" hidden></progress></div>
     <div id="op-labels"></div><div class="target-dir" id="op-dir"></div><div class="boxselect" id="op-box" hidden></div>
     <div class="prompt" id="op-prompt" hidden></div><div class="pause-alt" id="op-paused" hidden>行动暂停　·　空格继续</div>
     <div class="msg" id="op-msg" role="status" hidden></div><div class="keys" id="op-keys"></div>
@@ -50,7 +54,7 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
     const list=g.eligible();if(!list.length)return notice('10 米内没有可登机人员，先让队员跟随到 H 区');
     flush();windowName='lift';const target=g.pad.name;
     function names(){return Array.from(modal.querySelectorAll<HTMLInputElement>('input:checked'),b=>b.value);}
-    sheet('撤离名单 · '+target,`<p>每班最多 4 人。未选者继续留守或跟随。飞机到达前，请保护队员走进 H 区。</p><div class="manifest">${list.map(p=>`<label><input type="checkbox" value="${p.name}">${p.name} · ${roleName[p.role]}<span>生命 ${p.hp}　${job(p)}</span></label>`).join('')}</div><p id="op-count"></p>`,'确认呼叫',()=>{if(g.call(names())){close();tactical=false;plan=undefined;selected.clear();}});
+    sheet('撤离名单 · '+target,`<p>每班最多 4 人，预计 ${eta(g.tick,touchdown)} 落地（约 2 游戏小时）。先清理通道，落地后有 5 秒接人。${g.tick+flightTicks>LIMIT?'<strong>剩余时间不足以在交接前飞离。</strong>':''}</p><div class="manifest">${list.map(p=>`<label><input type="checkbox" value="${p.name}">${p.name} · ${roleName[p.role]}<span>生命 ${p.hp}　${job(p)}</span></label>`).join('')}</div><p id="op-count"></p>`,'确认呼叫',()=>{if(g.call(names())){close();tactical=false;plan=undefined;selected.clear();}});
     const refresh=()=>{
       const count=names().length;write('op-count',`选定 ${count} / 4 席　·　附近留守 ${list.length-count} 人`);
       (get('confirm-op') as HTMLButtonElement).disabled=!count;
@@ -74,7 +78,7 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
     if(tactical&&id==='pause'){tactical=false;plan=undefined;flush();return;}
     if(id==='pause'||(paused&&id==='escape')){paused=!paused;flush();return;}
     if(id==='help'){
-      windowName='help';flush();sheet('行动手册',`<p><strong>行动</strong>　WASD 移动，Shift 加速，滚轮缩放。移动鼠标瞄准，按住左键射击，右键近战；R 装填，F 急救。Q 在自动步枪和精准点射之间切换。点射可贯穿两人，但开火间隔更长、枪声惊动范围更大。</p><p><strong>搜救</strong>　M 打开情报设定目标。跟随金色指引，到站点中心 4 米内按 E 接应及补给。医生在附近治疗，护卫自动射击。</p><p><strong>指挥</strong>　Tab 暂停布置，点人或框选，右键移动或采木。B 选择工事，选工人后点空地。再按 Tab 恢复。工人运回才入库。</p><p><strong>撤离</strong>　带队接近已开通的 H 区，按 X 选择最多 4 人，守住 12 秒。空格暂停。每个昼夜 90 秒，最后一天结束强制撤离。</p>`,'知道了',close,false);return;
+      windowName='help';flush();sheet('行动手册',`<p><strong>行动</strong>　WASD 移动，Shift 加速，滚轮缩放。移动鼠标瞄准，按住左键射击，右键近战；R 装填，F 急救。Q 在自动步枪和精准点射之间切换。点射可贯穿两人，但开火间隔更长、枪声惊动范围更大。</p><p><strong>搜救</strong>　M 打开情报设定目标。跟随金色指引，到站点中心 4 米内按 E 接应及补给。医生在附近治疗，护卫自动射击。</p><p><strong>指挥</strong>　Tab 暂停布置，点人或框选，右键移动或采木。B 选择工事，选工人后点空地。再按 Tab 恢复。工人运回才入库。</p><p><strong>撤离</strong>　靠近已开通的 H 区，按 X 选择最多 4 人。约 2 游戏小时后落地，清路并掩护 5 秒登机；离场才算获救。空格暂停。每个昼夜 90 秒，最后一天结束强制撤离。</p>`,'知道了',close,false);return;
     }
     if(id==='intel'){
       windowName='intel';flush();intel(modal,g,(id:string)=>{g.target=id;close();notice('已更新导航目标');},close);return;
@@ -161,8 +165,21 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
     write('op-sector',`${s.name}　/　${t.day===21?'强制撤离 '+fmt(t.remaining):g.highRisk?'OP–01H　断潮':'OP–01　留盏灯'}`);
     const target=sites.find(n=>n.id===g.target)!;
     const title=!g.ready?`${g.phase+1} / 4　${setup[g.phase].label}`:g.active.has(g.target)?`前往 ${target.name} 集结`:`接应 · ${target.name}`;
-    write('op-task',flight?`${flight.site.name} · 空运 ${Math.ceil((flightTicks-flight.elapsed)/HZ)} 秒`:title+'　'+Math.round(dist(focus,g.hero))+' m');
-    write('op-desc',flight?'守住停机区，离场后计入人数':!g.ready?'金色标记附近按 E 交互':dispatch?'按 X 选人撤离，也可让队员跟随':'按 M 更换目标 · 在站点中心按 E');
+    const transit=get('op-transit') as HTMLProgressElement;
+    transit.hidden=!flight||flight.elapsed>=touchdown;
+    if(flight){
+      const {elapsed,site,names,passengers}=flight,phase=flightPhase(elapsed);
+      const phaseName={inbound:'在途',approach:'进近',loading:'接人',leaving:'离场'}[phase];
+      const seated=`已登机 ${passengers.size} / ${names.length}`;
+      transit.value=Math.min(elapsed,touchdown);
+      const end=phase==='loading'?doorsClose:flightTicks;
+      const when=elapsed<touchdown?eta(g.tick,touchdown-elapsed):`${Math.ceil((end-elapsed)/HZ)} 秒`;
+      write('op-task',`${site.name} · ${phaseName} ${when}`);
+      write('op-desc',elapsed<touchdown?`预计落地 · ${names.length} 人候机，清理通道`:`${seated} · ${phase==='loading'?'守住 H 区':'飞离后计数'}`);
+    }else{
+      write('op-task',title+'　'+Math.round(dist(focus,g.hero))+' m');
+      write('op-desc',!g.ready?'金色标记附近按 E 交互':dispatch?'按 X 选人撤离，也可让队员跟随':'按 M 更换目标 · 在站点中心按 E');
+    }
     const prompt=g.ready?g.prompt:dist(focus,g.hero)<=3.5?g.prompt:'';
     get('op-prompt').hidden=!prompt||tactical||!!flight||paused;write('op-prompt',`[ E ]　${prompt}`);
     if(previousSignal!==g.message)until=0;
@@ -174,14 +191,13 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
     const dx=dest.x-innerWidth/2,dy=dest.y-innerHeight/2;
     const ratio=Math.min((innerWidth/2-66)/Math.max(.1,Math.abs(dx)),(innerHeight/2-110)/Math.max(.1,Math.abs(dy)));
     dir.style.left=innerWidth/2+dx*ratio+'px';dir.style.top=innerHeight/2+dy*ratio+'px';
-    write('op-dir',`${['→','↘','↓','↙','←','↖','↑','↗'][(Math.round(Math.atan2(dy,dx)*4/Math.PI)+8)%8]} ${g.ready?target.name:'目标'}`);
+    write('op-dir',`${['→','↘','↓','↙','←','↖','↑','↗'][(Math.round(Math.atan2(dy,dx)*4/Math.PI)+8)%8]} ${flight?flight.site.name+' H':g.ready?target.name:'目标'}`);
     squad.hidden=!tactical;if(tactical)roster();
     used=0;slots.length=0;sidebarLeft=tactical?squad.getBoundingClientRect().left:Infinity;
     for(const e of g.enemies)if(dist(e,g.hero)<=14)label(e,2.05,'','',e.hp/e.max);
     slots.sort((a,b)=>b.y-a.y);
     if(flight){
-      const waiting=g.people.filter(p=>g.atHatch(p));
-      if(waiting.length)label(landing(flight.site),4.2,`${g.aboard(waiting[0])?'登机':'到位'} ${waiting.length} / ${flight.names.length}`,'green');
+      if(flight.elapsed>=touchdown)label(landing(flight.site),4.2,`已登机 ${flight.passengers.size} / ${flight.names.length}`,'green');
     }
     if(!g.ready)label(focus,1.65,setup[g.phase].label,'gold');
     if(!g.archive&&g.active.has('shop')&&dist(g.hero,archiveBox)<=14)label(archiveBox,1.15,'支线 · 工程档案','gold');

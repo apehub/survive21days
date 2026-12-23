@@ -98,7 +98,7 @@ export async function createFlight(scene:THREE.Scene, soft:THREE.Texture) {
     aircraft.rotation.set(.125*outbound-.083*inbound, heading, .075*travel, 'YXZ');
     main.rotation.y = time*14.7;
     tail.rotation.x = -time*27.8;
-    hatch.position.z = closedZ-1.23*(smoothstep(p, .35, .404)-smoothstep(p, .646, .7));
+    hatch.position.z = closedZ-1.23*(smoothstep(p, .32, .35)-smoothstep(p, .7, .73));
     beacon.material.opacity = .12+.83*Math.max(0, Math.cos(time*6.4))**8;
     pad.position.set(x, .035, z);
     pad.material.opacity = .55/(1+height*.41);

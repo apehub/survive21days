@@ -111,7 +111,7 @@ function briefing(rank: number, highRisk: boolean) {
       </div>
       <dl class="sb-notes">
         <div><dt>落地</dt><dd>靠近空投按 E 领取装备，按指引完成部署。</dd></div>
-        <div><dt>空运</dt><dd>在站点接应人员，靠近 H 区按 X 选人，每班最多 4 人。</dd></div>
+        <div><dt>空运</dt><dd>按 X 选人，每班 4 席。约 2 游戏小时后飞抵，趁这段时间清出通往 H 的路。</dd></div>
         <div><dt>支线</dt><dd>接应汽修厂人员后，到棚前橙箱按 E 搜索工程档案。</dd></div>
         ${highRisk ? '<div><dt>军功</dt><dd>生还另奖行动评分的 50%，向下取整。</dd></div>' : ''}
       </dl>

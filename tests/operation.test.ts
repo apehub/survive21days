@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Operation,flightTicks,fireTicks,setup,archiveBox,weapons} from '../src/mission/operation';
+import {Operation,flightTicks,fireTicks,setup,archiveBox,weapons,approach,touchdown,doorsClose,aircraftProgress,flightPhase} from '../src/mission/operation';
 import {dist,point,sites,pathTo,nearest,clearLine,type Point} from '../src/mission/level';
 import {DAY,HZ,LIMIT} from '../src/mission/outcome';
 
@@ -53,11 +53,28 @@ test('停机位只在有可登机居民且运输机空闲时提示呼叫，到�
   walk(g,sites[1]);assert.match(g.prompt,/接应人员/);assert.ok(g.interact());
   assert.equal(g.prompt,'呼叫运输机');const group=g.eligible();assert.equal(group.length,3);
   assert.ok(g.call(group.map(p=>p.name)));assert.equal(g.prompt,'');
-  for(let i=0;i<flightTicks/2;i++)defend(g);
-  assert.ok(group.every(p=>g.atHatch(p)&&!g.aboard(p)));
-  for(let i=0;i<flightTicks/2;i++)defend(g);
+  const positions=group.map(p=>point(p.x,p.z));
+  assert.equal(touchdown,DAY/12);assert.equal(aircraftProgress(approach-1),null);
+  assert.equal(aircraftProgress(approach),0);assert.equal(aircraftProgress(touchdown),.35);
+  assert.equal(aircraftProgress(doorsClose),.7);assert.equal(flightPhase(touchdown-1),'approach');
+  for(let i=0;i<touchdown-1;i++)defend(g);
+  assert.deepEqual(group.map(p=>point(p.x,p.z)),positions);assert.equal(g.flight?.passengers.size,0);
+  defend(g);assert.equal(flightPhase(g.flight!.elapsed),'loading');
+  for(let i=touchdown;i<doorsClose;i++)defend(g);
+  assert.equal(g.flight?.passengers.size,3);assert.ok(group.every(p=>g.aboard(p)&&p.status==='boarding'));
+  for(let i=doorsClose;i<flightTicks;i++)defend(g);
   assert.ok(group.every(p=>p.status==='safe'&&!g.atHatch(p)));
   assert.equal(g.canFly,true);assert.equal(g.canDispatch,false);assert.equal(g.prompt,'');
+});
+test('错过窗口者不能被吸入机舱；离场报告保留名字，原地可重新呼机',()=>{
+  const g=start();walk(g,sites[1]);g.interact();g.enemies=[];
+  const [a,b]=g.eligible();assert.ok(g.call([a.name,b.name]));
+  const f=g.flight!;f.elapsed=doorsClose-2;
+  Object.assign(a,point(32,3));Object.assign(b,point(37,3));g.step();
+  assert.ok(g.aboard(a));assert.ok(!g.aboard(b));g.step();assert.equal(b.status,'field');
+  Object.assign(b,point(32,3));while(g.flight)g.step();
+  assert.ok(g.message.includes(b.name));assert.equal(a.status,'safe');assert.equal(b.status,'field');
+  assert.ok(g.call([b.name]));assert.ok(!g.call([b.name]));
 });
 test('火坑由工人落成，触发后烧伤后续进入者，六秒熄灭；取消仅退还一次',()=>{
   const g=start();walk(g,sites[1]);assert.ok(g.interact());
@@ -97,6 +114,16 @@ test('从清晨开始运行 21 个完整昼夜，未发现居民也要移交而�
 test('未接应者也计入21天最终移交；登机尚未离场不计入',()=>{
   const g=start();walk(g,sites[1]);g.interact();assert.ok(g.call(['林小满']));
   g.tick=LIMIT-1;g.step();assert.equal(g.report?.reason,'handover');assert.equal(g.report?.remaining.length,24);
+});
+test('同一班次截止时已飞离才计数，最后一刻阵亡仍是单人回传',()=>{
+  for(const [delta,reason,total] of [[0,'handover',1],[1,'handover',0],[0,'recall',1]] as const){
+    const g=start();walk(g,sites[1]);g.interact();g.enemies=[];
+    g.tick=LIMIT-flightTicks+delta;assert.ok(g.call(['林小满']));
+    while(g.tick<LIMIT-1)g.step();assert.ok(g.aboard(g.people[0]));
+    if(reason==='recall')g.hero.hp=0;
+    g.step();assert.equal(g.report?.reason,reason);assert.equal(g.report?.evacuated.length,total);
+    if(reason==='recall')assert.equal(g.report?.merit,0);
+  }
 });
 test('精确点射可穿过两个目标，单发只扣一弹并遵守间隔；未领装备不能切换',()=>{
   const g=new Operation();assert.equal(g.switchMode(),false);assert.ok(g.interact());

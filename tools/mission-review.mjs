@@ -102,10 +102,15 @@ function review(veteran,withUI){
       for(const input of $('hangar').querySelectorAll('input'))input.click();
       if(withUI){sample('manifest');overlay('manifest','manifest');}
       click('confirm-op');click('op-speed');click('op-speed');
-      frame(4);check($('op-labels').textContent.includes('燃烧'),'pit ignited during boarding');sample('pit-burn');
-      frame(3);sample('lift');
-      check($('op-labels').textContent.includes('到位 3 / 3')&&$('op-saved').textContent.startsWith('00'),'grouped boarding progress before credit');
-      frame(9);check($('op-saved').textContent.startsWith('03'),'airlift departure credits three');
+      frame(4);check($('op-labels').textContent.includes('燃烧'),'pit ignited during flight');sample('pit-burn');
+      const bar=$('op-transit'),before=bar.value;
+      check(!bar.hidden&&before>0&&before<bar.max&&$('op-task').textContent.includes('在途'),'radio and ETA before aircraft');
+      tap('Space');frame(2);check(bar.value===before,'pause freezes ETA');tap('Space');
+      frame(4);check($('op-task').textContent.includes('进近')&&!bar.hidden,'final approach');sample('approach');
+      frame(4);sample('lift');
+      check(bar.hidden&&$('op-labels').textContent.includes('已登机 3 / 3')&&$('op-saved').textContent.startsWith('00'),'individual boarding before credit');
+      frame(5);check($('op-task').textContent.includes('离场')&&$('op-saved').textContent.startsWith('00'),'no credit before departure');
+      frame(3);check($('op-saved').textContent.startsWith('03'),'airlift departure credits three');
       check($('op-prompt').hidden&&!$('op-lift').classList.contains('active'),'empty landing zone has no call prompt');
       check(!$('op-labels').textContent.includes('燃烧'),'pit expired after damage window');
       const noon=$('op-sun').textContent;sample('afternoon');

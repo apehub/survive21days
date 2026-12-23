@@ -14,7 +14,19 @@ export type Device=keyof typeof devices;
 export const fireTicks=HZ*6, fireRadius=3;
 export const supply=point(3,.6), panel=point(1,-4),radio=point(5,-3),barricade=point(9,0);
 export const setup=[{...supply,label:'领取空投装备'},{...panel,label:'展开太阳能组件'},{...radio,label:'激活通信终端'},{...barricade,label:'布设桥头路障'}];
-export const flightTicks=HZ*12;
+// The radio confirms touchdown in world hours. Boarding and departure have their own windows.
+export const touchdown=Math.round(DAY*2/24),approach=touchdown-Math.round(2.5*HZ);
+export const doorsClose=touchdown+5*HZ,flightTicks=doorsClose+3*HZ;
+export function flightPhase(t:number){
+  return t<approach?'inbound':t<touchdown?'approach':t<doorsClose?'loading':'leaving';
+}
+export function aircraftProgress(t:number){
+  // Map the simulation clock to the three authored segments of the aircraft animation.
+  if(t<approach)return null;
+  if(t<touchdown)return .35*(t-approach)/(touchdown-approach);
+  if(t<doorsClose)return .35+.35*(t-touchdown)/(doorsClose-touchdown);
+  return .7+.3*(t-doorsClose)/(flightTicks-doorsClose);
+}
 // Rates and durations are in simulation ticks. Only the simulation can spend ammunition.
 export const weapons={
   rifle:{name:'自动步枪',damage:37,range:15,interval:6,noise:18,targets:1},
@@ -87,7 +99,7 @@ export class Operation {
   readonly team:Person[];
   trees=woods.map(p=>({...p,wood:12}));
   report?:ReturnType<typeof finish>;
-  flight?:{site:Site;elapsed:number;names:string[]};
+  flight?:{site:Site;elapsed:number;names:string[];passengers:Set<string>};
   target='yard';message='';messageUntil=0;events:string[]=[];
   private lastCell='';
   constructor(loadout:'ammo'|'medical'='ammo',rank=0,private seed=1729,exercise=false){
@@ -113,7 +125,7 @@ export class Operation {
   get time(){return clock(this.tick);}
   get site(){return nearest(sites,this.hero);}
   get pad(){const list=sites.filter(s=>this.active.has(s.id));return list.length?nearest(list,this.hero):sites[0];}
-  get destination():Point {return setup[this.phase]??sites.find(s=>s.id===this.target)??this.pad;}
+  get destination():Point {return this.flight?landing(this.flight.site):setup[this.phase]??sites.find(s=>s.id===this.target)??this.pad;}
   get ready(){return this.phase===setup.length;}
   get canFly(){return this.ready&&this.active.has(this.pad.id)&&dist(this.hero,landing(this.pad))<=9;}
   eligible(s=this.pad){return this.people.filter(p=>p.status==='field'&&dist(p,landing(s))<=10);}
@@ -162,23 +174,33 @@ export class Operation {
     if(this.report||this.flight)return false;
     const site=this.pad,available=this.eligible(site);
     if(!this.canFly||!names.length||names.length>4||new Set(names).size!==names.length||!names.every(n=>available.some(p=>p.name===n)))return this.say('名单无效 · 每班最多 4 人，仅可接走停机区附近的队员');
-    this.flight={site,elapsed:0,names:[...names]};
+    this.flight={site,elapsed:0,names:[...names],passengers:new Set()};
     for(const p of available)if(names.includes(p.name)){this.release(p);p.status='boarding';p.dest=landing(site);}
-    this.say(`运输机已起飞 · 请掩护 ${names.length} 人到达 H 区`);return true;
+    this.say(`收到，${site.name} ${names.length} 人 · 请先清理通往 H 区的路`);return true;
   }
   private depart(){
     const f=this.flight;if(!f)return;
     f.elapsed++;
-    if(f.elapsed===Math.floor(flightTicks*.7)){
-      for(const p of this.people)if(p.status==='boarding'&&!this.atHatch(p)){p.status='field';p.order='hold';}
+    if(f.elapsed===touchdown)this.say('机舱已开 · 掩护人员登机');
+    if(f.elapsed>=touchdown&&f.elapsed<doorsClose){
+      for(const p of this.people)if(this.atHatch(p))f.passengers.add(p.name);
+    }
+    if(f.elapsed===doorsClose){
+      for(const p of this.people)if(p.status==='boarding'&&!this.aboard(p)){
+        this.release(p);p.status='field';p.order='hold';
+      }
     }
     if(f.elapsed>=flightTicks){
-      let count=0;
-      for(const p of this.people)if(p.status==='boarding'){p.status='safe';count++;}
-      this.flight=undefined;this.say(`运输机已离场 · 确认撤出 ${count} 人${count<f.names.length?'，请核对留守名单':''}`);
+      const missed:string[]=[];
+      for(const p of this.people){
+        if(this.aboard(p))p.status='safe';
+        else if(f.names.includes(p.name)&&p.status==='field')missed.push(p.name);
+      }
+      this.flight=undefined;
+      this.say(`运输机已离场 · 撤出 ${f.passengers.size} / ${f.names.length} 人${missed.length?' · 留场：'+missed.join('、'):''}`);
     }
   }
-  aboard(p:Person){return p.status==='boarding'&&!!this.flight&&this.flight.elapsed>=Math.floor(flightTicks*.7);}
+  aboard(p:Person){return p.status==='boarding'&&!!this.flight?.passengers.has(p.name);}
   private release(p:Person){
     const f=this.forts.find(f=>!f.ready&&f.builder===p.name);
     if(f){this.forts.splice(this.forts.indexOf(f),1);this.stock+=f.cost;}
@@ -281,7 +303,10 @@ export class Operation {
   private crew(){
     this.team.forEach((p,i)=>{
       if(!present(p)||this.aboard(p))return;stepActor(p);
-      if(p.status==='boarding'){go(p,p.dest!,5.5,.8);return;}
+      if(p.status==='boarding'){
+        if(this.flight&&flightPhase(this.flight.elapsed)==='loading')go(p,p.dest!,5.5,.8);
+        return;
+      }
       const e=this.enemies.length?nearest(this.enemies,p):undefined;
       if(p.role==='medic'&&this.tick%HZ===0){
         const hurt=[this.hero,...this.team.filter(p=>present(p)&&!this.aboard(p))].find(a=>a.hp>0&&a.hp<a.max&&dist(p,a)<6);
