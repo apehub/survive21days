@@ -4,6 +4,8 @@
 
 ## 当前关卡：盐湾首图体验迭代，旧版冻结
 
+2026-12-23 用户要求跨电脑续做。读完本文件和 README 后，先看[盐湾重构交接](docs/saltbay-handoff.md)，再按其中的验收入口复现。重要决定、实测结果、已完成与剩余工作要跟代码一起进入 Git；不得把本机记忆、忽略目录或浏览器存档当作另一台电脑的前置条件。
+
 2026-12-23 首轮试玩后用户要求：先复审体验、写入 Markdown，再按文档迭代。直升机有在途进度（两游戏小时为举例），被困人员有可信的临时避难环境，接应后自主行动、不默认跟随。见[体验复盘](docs/saltbay-rescue.md)和[迭代记录](docs/saltbay-iteration.md)。自动验收只证明功能成立，不代表用户确认可玩性。
 
 2026-12-23 用户认可林场的基本操作与三维美术，要求基于该版本全面开发、团队协作，每完成一个功能就提交并推送，整体完成后统一试玩。继续使用本地 Blender 与 Three.js，新增造型仍为审查样板，未授权替代生成器、批量发布或上传测试配置。
@@ -25,7 +27,7 @@
 旧版三日试玩保留历史，不沿用几何人物路线。参照[动作审查表](art/review/worker-motion.md)。2026-12-23 首图入口 `src/entry.ts`，主要逻辑 `src/mission/`，地形与终局分别在 `level.ts` 和 `outcome.ts`。`?yard` 仍进入 `src/yard/main.ts` 的独立林场，模拟在 `src/rts/haul.ts`。构建后用 `node tools/mission-review.mjs` 和 `node tools/yard-review.mjs` 分别验证离线交互并检查 `art/source/checks/` 同机位画面。打包仅交付 `dist/index.html`，不清空旧审查目录，不分发浏览器测试配置。开发 `npm ci`、`npm run dev`，验收 `npm test`、`npm run build`，离线入口 `dist/index.html`。
 
 - 当前首图实现：Three.js + TypeScript 严格模式 + Vite，桌面浏览器 WebGL 2 单机，目标硬件及性能预算待用户确认。依赖本地打包，锁定依赖文件；不引入后端、登录、联网对战或运行时生成服务。
-- 盐湾首图的规则层为 `src/mission/{operation,level,outcome}.ts`，表现层为 `world.ts` 等，交互层为 `interface.ts` 和 `main.ts`。下文 `src/sim/`、`src/content/`、`src/view/`、`src/ui/` 为职责示意，不要求为了目录名迁移旧版代码。
+- 盐湾首图的规则层为 `src/mission/{operation,refuge,level,outcome}.ts`，表现层为 `world.ts` 等，交互层为 `interface.ts` 和 `main.ts`。下文 `src/sim/`、`src/content/`、`src/view/`、`src/ui/` 为职责示意，不要求为了目录名迁移旧版代码。
 - `src/sim/` 管时钟、实体、网格、资源、寻路、战斗与胜负，禁止依赖 Three.js、浏览器界面或真实时间。固定步长；暂停停止模拟，倍速改变步数；随机性使用显式种子，命令按模拟步和稳定序号排序。
 - `src/content/` 存题材配置，使用稳定标识与载入校验。首包为丧尸；单位、建筑、波次、行为参数不写死在渲染层。不提前造通用引擎。
 - `src/view/` 只读快照与事件，负责镜头、模型、精灵、音画反馈及资源释放。地面 XZ，Y 向上，逻辑网格与画面共用坐标转换。`src/ui/` 只发命令，合法性由模拟层复核。禁止通过动画结束或帧率决定伤害。
