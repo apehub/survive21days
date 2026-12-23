@@ -4,7 +4,7 @@ import {HZ} from './outcome';
 
 // A door is a controlled crossing. It is never a waypoint in the outdoor nav graph.
 export type Door={open:number;hold:number;next:number};
-export type Resident={home?:Refuge;post?:Point;intent?:string;crossing?:'in'|'out';caution?:number;fallback?:Point};
+export type Resident={home?:Refuge;post?:Point;intent?:string;crossing?:'in'|'out';caution?:number;fallback?:Point;missedAt?:string};
 export const indoors=(p:Resident & Point)=>!!p.home&&inCourt(p.home,p);
 export function advanceDoors(doors:Map<string,Door>){
   for(const d of doors.values()){

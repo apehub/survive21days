@@ -2,7 +2,8 @@ import {buildings,contact,dist,ground,key,landing,refuges,roads,roleName,sites,w
 
 type IntelState = {
   hero:Point; seen:ReadonlySet<string>; active:ReadonlySet<string>;
-  people:readonly {name:string;status:string;intent?:string}[]; target:string; archive:boolean; highRisk?:boolean;
+  people:readonly (Point & {name:string;status:string;intent?:string;missedAt?:string})[];
+  target:string; nextWaypoint?:string; archive:boolean; highRisk?:boolean;
   flight?:{site:Site;passengers:ReadonlySet<string>}; contacts?:ReadonlyMap<string,string>;
 };
 
@@ -198,14 +199,14 @@ export function intel(host:HTMLElement,state:IntelState,choose:(id:string)=>void
   const pads=sites.filter(s=>active.has(s.id));
   function pin(s:Site){
     const note=mission(s,state);
-    return `<button class="sb-pin ${active.has(s.id)?'sb-open':''}" tabindex="-1" data-site="${s.id}" aria-current="${target===s}" style="${at(contact(s))}">
+    return `<button class="sb-pin ${active.has(s.id)?'sb-open':''}" tabindex="-1" data-site="${s.id}" aria-current="${route===s}" style="${at(objective(s))}">
       <span class="sb-label">${s.name}${note?`<span>${note}</span>`:''}</span></button>`;
   }
   function row(s:Site,i:number){
     const n=s.roster.length,open=active.has(s.id);
     const count=s.roster.filter(([name])=>ledger.get(name)?.status==='safe').length;
     const summary=n?(open?`已撤 ${count}/${n}`:`待救 ${n}`):(open?'已部署':'待部署');
-    return `<button class="sb-row" data-site="${s.id}" aria-current="${target===s}"><b>${number(i+1)}</b>${s.name}
+    return `<button class="sb-row" data-site="${s.id}" aria-current="${route===s}"><b>${number(i+1)}</b>${s.name}
       <span>${open?'<span class="sb-h" aria-label="撤离区已开通">H</span>':''}</span><span class="sb-brief">${summary}</span><em>${Math.round(dist(hero,objective(s)))} m</em></button>`;
   }
   modal.innerHTML=`<style>${css}</style>
@@ -217,7 +218,7 @@ export function intel(host:HTMLElement,state:IntelState,choose:(id:string)=>void
           <div class="sb-chart"><canvas aria-hidden="true"></canvas>${sites.map(pin).join('')}
             ${pads.map(s=>`<span class="sb-h" style="${at(landing(s))}">H</span>`).join('')}
             <span class="sb-you" aria-label="你的位置" style="${at(hero)}"></span><span class="sb-scale">10 m</span></div>
-          <div class="sb-nav">${state.flight?'本班撤离 · 后续导航待命':'当前导航 · 直线距离'}<b>${route.name} ${active.has(route.id)?'H':'院门'}　<span>${bearing(hero,objective(route))}</span></b></div><span class="sb-north">N</span>
+          <div class="sb-nav">${state.flight?`本班撤离 · ${state.nextWaypoint?'航班后：'+target.name:'离场后自动导航'}`:'当前导航 · 直线距离'}<b>${route.name} ${active.has(route.id)?'H':'院门'}　<span>${bearing(hero,objective(route))}</span></b></div><span class="sb-north">N</span>
         </div>
         <div class="sb-key"><span><i class="sb-you"></i>你的位置</span><span><i class="sb-diamond"></i>导航目标</span><span><i class="sb-pending"></i>待接应</span><span><b class="sb-h">H</b>可撤离</span><span><i class="sb-fog"></i>未探索</span></div>
       </div>
@@ -241,12 +242,16 @@ export function intel(host:HTMLElement,state:IntelState,choose:(id:string)=>void
       const detail=state.flight?.passengers.has(name)?'已登机':(status==='field'||status==='boarding')&&person?.intent||statuses[status];
       return `<div class="sb-person">${name}<span>${roleName[role]}</span><b data-state="${status}">${detail}</b></div>`;
     }).join(''):'';
+    const missed=people.filter(p=>p.status==='field'&&p.missedAt===s.id)
+      .map(p=>`${p.name}（${bearing(hero,p)}）`).join('、');
     file.innerHTML=`<div class="sb-title">${s.name}<span>${bearing(hero,objective(s))}</span></div>
+      ${missed?`<div class="sb-mission">本站误机 · ${missed}</div>`:''}
       ${note?`<div class="sb-mission">${note}</div>`:''}<div class="sb-text">${report}</div>
       ${open?`<div class="sb-roster">${roster}</div>`:''}`;
     file.scrollTop=0;
     go.textContent=`${state.flight?'设为航班后目标':s===target?'继续导航':'设为导航目标'}　·　${s.name}`;
-    go.onclick=s===target?close:()=>choose(s.id);
+    // Even a repeated click can pin the current H as the next stop after this flight.
+    go.onclick=()=>choose(s.id);
   }
   for(const b of buttons)b.onclick=()=>select(sites.find(s=>s.id===b.dataset.site)!);
   modal.querySelector<HTMLButtonElement>('.sb-return')!.onclick=close;

@@ -91,6 +91,7 @@ function review(veteran,withUI){
       check($('op-prompt').hidden&&$('op-labels').textContent.includes('院内 3 人')&&!$('op-labels').textContent.includes('任清'),'road is not the contact point');
       sample('refuge');key('KeyW');key('KeyA');frame(2);key('KeyW',true);key('KeyA',true);
       check($('op-prompt').textContent.includes('院门'),'signal at the locked gate');tap('KeyE');frame();sample('yard');
+      check($('op-task').textContent.includes('盐湾林场 H')&&$('op-desc').textContent.includes('X 选人撤离')&&$('op-desc').textContent.includes('Tab'),'contact keeps local pad and dispatch options');
       key('KeyS');key('KeyD');frame(2);key('KeyS',true);key('KeyD',true);
       tap('Tab');frame();check($('op-squad').innerText.includes('院内待避')&&$('op-squad').innerText.includes('看守院门'),'crew shelter instead of following');
       click('op-all');click('op-harvest');frame();check($('op-squad').innerText.includes('采集'),'direct gathering orders');
@@ -129,6 +130,11 @@ function review(veteran,withUI){
       const bar=$('op-transit'),before=bar.value;
       check(!bar.hidden&&before>0&&before<bar.max&&$('op-task').textContent.includes('在途'),'radio and ETA before aircraft');
       tap('Space');frame(2);check(bar.value===before,'pause freezes ETA');tap('Space');
+      tap('KeyM');$('hangar').querySelector('.sb-row[data-site="clinic"]').click();$('hangar').querySelector('.sb-go').click();
+      tap('KeyM');const nav=$('hangar').querySelector('.sb-nav');
+      check(nav.querySelector('b').textContent.includes('盐湾林场 H')&&nav.textContent.includes('航班后：乡镇诊所')&&
+        $('hangar').querySelector('.sb-row[aria-current="true"]').dataset.site==='yard'&&$('hangar').querySelector('.sb-pin[aria-current="true"]').dataset.site==='yard','map distinguishes flight from queued waypoint');
+      tap('KeyM');check(bar.value===before&&$('op-task').textContent.includes('盐湾林场'),'map choice preserves flight and ETA');
       frame(4);check($('op-task').textContent.includes('进近')&&!bar.hidden,'final approach');sample('approach');
       frame(3);sample('lift');
       check(bar.hidden&&/已登机 [12] \/ 3/.test($('op-labels').textContent)&&$('op-saved').textContent.startsWith('00'),'individual boarding before credit');
@@ -136,6 +142,7 @@ function review(veteran,withUI){
       frame(3);check($('op-task').textContent.includes('离场')&&$('op-saved').textContent.startsWith('00'),'no credit before departure');
       frame(3);check($('op-saved').textContent.startsWith('03'),'airlift departure credits three');
       check($('op-prompt').hidden&&!$('op-lift').classList.contains('active'),'empty landing zone has no call prompt');
+      check($('op-task').textContent.includes('乡镇诊所院门')&&$('op-dir').textContent.includes('乡镇诊所'),'departure restores manual follow-up route');
       check(!$('op-labels').textContent.includes('燃烧'),'pit expired after damage window');
       const noon=$('op-sun').textContent;sample('afternoon');
       for(let i=0;i<60&&$('op-sun')&&!$('op-sun').textContent.includes('夜间');i++){

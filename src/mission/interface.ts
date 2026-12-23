@@ -92,7 +92,10 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
       windowName='help';flush();sheet('行动手册',`<p><strong>行动</strong>　WASD 移动，Shift 加速，滚轮缩放。移动鼠标瞄准，按住左键射击，右键近战；R 装填，F 急救。Q 在自动步枪和精准点射之间切换。点射可贯穿两人，但开火间隔更长、枪声惊动范围更大。</p><p><strong>搜救</strong>　M 打开情报设定目标。沿金色指引靠近门灯，按 E 隔门联络。居民留在院内，选中后可单独派出或叫回。医生在同侧治疗，护卫在外警戒。</p><p><strong>指挥</strong>　Tab 暂停布置，点人或框选，右键移动或采木。B 选择工事，选工人后点空地。再按 Tab 恢复。工人运回才入库。</p><p><strong>撤离</strong>　靠近已开通的 H 区，按 X 选择最多 4 人。约 2 游戏小时后落地，清路并掩护 5 秒登机；离场才算获救。空格暂停。每个昼夜 90 秒，最后一天结束强制撤离。</p>`,'知道了',close,false);return;
     }
     if(id==='intel'){
-      windowName='intel';flush();intel(modal,g,(id:string)=>{g.target=id;close();notice('已更新导航目标');},close);return;
+      windowName='intel';flush();intel(modal,g,(id:string)=>{
+        if(!g.navigate(id))return;
+        close();notice(g.flight?'已设定航班后目标 · 本班停机位不变':'已更新导航目标');
+      },close);return;
     }
     if(paused)return;
     if(id==='speed'){speed=speed===1?2:speed===2?4:1;return;}
@@ -184,7 +187,8 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
     get('op-objective').classList.toggle('warn',t.day===21);
     write('op-sector',`${s.name}　/　${t.day===21?'强制撤离 '+fmt(t.remaining):g.highRisk?'OP–01H　断潮':'OP–01　留盏灯'}`);
     const target=sites.find(n=>n.id===g.target)!;
-    const title=!g.ready?`${g.phase+1} / 4　${setup[g.phase].label}`:g.active.has(g.target)?`前往 ${target.name} 集结`:`联络 · ${target.name}院门`;
+    const title=!g.ready?`${g.phase+1} / 4　${setup[g.phase].label}`:g.active.has(g.target)?`撤离 · ${target.name} H`:`联络 · ${target.name}院门`;
+    const passage=flight&&flight.elapsed<doorsClose?g.passage(flight.site):dispatch?g.passage(g.pad):undefined;
     const transit=get('op-transit') as HTMLProgressElement;
     transit.hidden=!flight||flight.elapsed>=touchdown;
     if(flight){
@@ -195,13 +199,13 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
       const end=phase==='loading'?doorsClose:flightTicks;
       const when=elapsed<touchdown?eta(g.tick,touchdown-elapsed):`${Math.ceil((end-elapsed)/HZ)} 秒`;
       write('op-task',`${site.name} · ${phaseName} ${when}`);
-      const danger=g.obstruction;
-      const instruction=danger?'出口受阻 · 清理门到 H 的路':phase==='loading'?'守住 H 区':'飞离后计数';
-      const waiting=g.people.filter(p=>p.status==='boarding').length;
-      write('op-desc',elapsed<touchdown?`预计落地 · ${waiting} 人候机，${danger?'出口受阻':'保护通道'}`:`${seated} · ${instruction}`);
+      const waiting=g.people.filter(p=>p.status==='boarding'&&!g.aboard(p)).length;
+      const instruction=phase==='leaving'?g.flightExceptions||'飞离后计数':!waiting?g.flightExceptions||'等待关舱':passage?.label||'保护通道';
+      write('op-desc',elapsed<touchdown?`预计落地 · ${waiting} 人候机 · ${instruction}`:`${seated} · ${instruction}`);
     }else{
       write('op-task',title+'　'+Math.round(dist(focus,g.hero))+' m');
-      write('op-desc',!g.ready?'金色标记附近按 E 交互':dispatch?'X 选人撤离 · Tab 派出或回院':'按 M 更换目标 · 在门灯旁按 E 联络');
+      const local=dispatch?`${passage?.label?passage.label+' · ':''}X 选人撤离 · Tab 派出或回院`:'';
+      write('op-desc',!g.ready?'金色标记附近按 E 交互':local||(g.active.has(g.target)?'H 区附近按 X 选人 · M 更换目标':'按 M 更换目标 · 在门灯旁按 E 联络'));
     }
     const prompt=g.ready?g.prompt:dist(focus,g.hero)<=3.5?g.prompt:'';
     get('op-prompt').hidden=!prompt||tactical||!!flight||paused;write('op-prompt',`[ E ]　${prompt}`);
@@ -214,7 +218,8 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
     const dx=dest.x-innerWidth/2,dy=dest.y-innerHeight/2;
     const ratio=Math.min((innerWidth/2-66)/Math.max(.1,Math.abs(dx)),(innerHeight/2-110)/Math.max(.1,Math.abs(dy)));
     dir.style.left=innerWidth/2+dx*ratio+'px';dir.style.top=innerHeight/2+dy*ratio+'px';
-    write('op-dir',`${['→','↘','↓','↙','←','↖','↑','↗'][(Math.round(Math.atan2(dy,dx)*4/Math.PI)+8)%8]} ${flight?flight.site.name+' H':g.ready?target.name:'目标'}`);
+    const route=flight?.site??target;
+    write('op-dir',`${['→','↘','↓','↙','←','↖','↑','↗'][(Math.round(Math.atan2(dy,dx)*4/Math.PI)+8)%8]} ${g.ready?route.name+(g.active.has(route.id)?' H':'院门'):'目标'}`);
     squad.hidden=!tactical;if(tactical)roster();
     used=0;slots.length=0;sidebarLeft=tactical?squad.getBoundingClientRect().left:Infinity;
     for(const e of g.enemies)if(dist(e,g.hero)<=14)label(e,2.05,'','',e.hp/e.max);
@@ -228,8 +233,7 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
       if(!g.active.has(s.id)&&g.ready)label(contact(s),3.85,`${s.name} · 院内 ${s.roster.length} 人`,'gold');
       else if(g.ready&&tactical)label(landing(s),.3,'H · '+s.name,'green');
     }
-    const threat=g.obstruction;
-    if(threat&&dist(threat,g.hero)<=14)label(threat,2.35,'出口受阻','gold');
+    if(passage?.threat&&dist(passage.threat,g.hero)<14)label(passage.threat,2.35,passage.label,'gold');
     for(const f of g.forts){
       if(dist(f,g.hero)>14)continue;
       const kind=devices[f.type].label;

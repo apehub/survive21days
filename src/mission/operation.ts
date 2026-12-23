@@ -103,7 +103,16 @@ export class Operation {
   trees=woods.map(p=>({...p,wood:12}));
   report?:ReturnType<typeof finish>;
   flight?:{site:Site;elapsed:number;names:string[];passengers:Set<string>;nextBoard:number};
-  target='yard';message='';messageUntil=0;events:string[]=[];
+  // A flight temporarily owns the marker, never the player's next waypoint.
+  private suggested='yard';
+  private waypoint?:string;
+  get target(){return this.waypoint??this.suggested;}
+  get nextWaypoint(){return this.waypoint;}
+  navigate(id:string){
+    if(this.report||!sites.some(s=>s.id===id))return false;
+    this.waypoint=id;return true;
+  }
+  message='';messageUntil=0;events:string[]=[];
   private lastCell='';
   constructor(loadout:'ammo'|'medical'='ammo',rank=0,private seed=1729,exercise=false){
     this.highRisk=exercise&&rank>=1;
@@ -148,6 +157,17 @@ export class Operation {
       const threat=blockedRoute(this.enemies,indoors(p)?p.home!.exit:p,p.dest!);
       if(threat)return threat;
     }
+  }
+  // A sighting is not a blockade. Only the crew can report a blocked lane off screen.
+  passage(site:Site){
+    const gate=contact(site),step=hatchAt(site);
+    const threat=this.flight?.site.id===site.id?this.obstruction:blockedRoute(this.enemies,gate,step);
+    if(threat){
+      const label=dist(threat,gate)<2.55?'院门受阻':dist(threat,step)<2.55?'舱门受阻':'通道受阻';
+      return {label,threat};
+    }
+    const east=site.id==='yard'&&this.enemies.some(e=>e.hp>0&&e.x>site.x&&Math.abs(e.z-site.z)<=6&&dist(this.hero,e)<14&&clearLine(this.hero,e));
+    return {label:east?'东路有感染者':'',threat:undefined};
   }
   get ready(){return this.phase===setup.length;}
   get canFly(){return this.ready&&this.active.has(this.pad.id)&&dist(this.hero,landing(this.pad))<=9;}
@@ -197,25 +217,37 @@ export class Operation {
     if(s.id==='shop')this.stock+=6;
     let line=s.story;
     if(s.id==='yard'){
-      const danger=blockedRoute(this.enemies,contact(s),landing(s));
-      line=danger?'小满：门外有感染者！我们先不出去。':'小满：我们三个都在。等飞机落地，我们再开门。';
+      const {label,threat}=this.passage(s);
+      line=threat?'小满：撤离路上有感染者！我们先不出去。':label?'小满：东路有动静。我们三个都在院里等。':'小满：我们三个都在。等飞机落地，我们再开门。';
     }else if(this.active.has('relay')&&(s.id==='town'||s.id==='post')){
       line=s.id==='post'?'周远：中继站的信号收到了。需要人掩护就叫我们。':'居民：多亏陶姐沿路留的灯，我们才找到了这里。';
     }else if(s.id==='relay'&&this.active.size<sites.length)line='陶姨：那些门灯是给搜救队留的，别漏了还在等的人。';
     this.contacts.set(s.id,line);this.say(line);
-    const pending=sites.filter(a=>!this.active.has(a.id));
-    if(this.target===s.id)this.target=pending.length?nearest(pending,this.hero).id:s.id;
+    this.suggested=s.id;
+    // Reaching the chosen contact fulfils it. A different pinned station survives a detour.
+    if(this.waypoint===s.id)this.waypoint=undefined;
     return true;
   }
   call(names:string[]){
     if(this.report||this.flight)return false;
     const site=this.pad,available=this.eligible(site);
     if(!this.canFly||!names.length||names.length>4||new Set(names).size!==names.length||!names.every(n=>available.some(p=>p.name===n)))return this.say('名单无效 · 每班最多 4 人，仅可接走停机区附近的队员');
+    if(this.waypoint===site.id)this.waypoint=undefined;
     this.flight={site,elapsed:0,names:[...names],passengers:new Set(),nextBoard:touchdown};
     for(const p of available)if(names.includes(p.name)){
-      this.release(p);p.status='boarding';p.order='hold';p.dest=hatchAt(site);
+      this.release(p);p.missedAt=undefined;p.status='boarding';p.order='hold';p.dest=hatchAt(site);
     }
     this.say(`收到，${site.name} ${names.length} 人 · 请先清理通往 H 区的路`);return true;
+  }
+  get flightExceptions(){
+    const f=this.flight;if(!f)return '';
+    const roster=this.people.filter(p=>f.names.includes(p.name));
+    const dead=roster.filter(p=>p.status==='dead').map(p=>p.name);
+    const missed=roster.filter(p=>p.status==='field'&&p.missedAt===f.site.id).map(p=>{
+      const place=indoors(p)&&!p.crossing?'院内':p.order==='return'?'回院途中':'附近';
+      return `${p.name}（${nearest(sites,p).name}${place}）`;
+    });
+    return [missed.length?'误机：'+missed.join('、'):'',dead.length?'阵亡：'+dead.join('、'):''].filter(Boolean).join(' · ');
   }
   private depart(){
     const f=this.flight;if(!f)return;
@@ -230,20 +262,27 @@ export class Operation {
     }
     if(f.elapsed===doorsClose){
       for(const p of this.people)if(p.status==='boarding'&&!this.aboard(p)){
-        this.release(p);p.status='field';
+        this.release(p);p.status='field';p.missedAt=f.site.id;
         // A late passenger who has started crossing should return through the gate,
         // not remain stranded on the threshold or be moved back by teleportation.
         p.order=p.home?.site===f.site.id&&(!indoors(p)||p.crossing)?'return':'hold';
       }
     }
     if(f.elapsed>=flightTicks){
-      const missed:string[]=[];
-      for(const p of this.people){
-        if(this.aboard(p)){p.status='safe';p.intent=undefined;p.dest=undefined;}
-        else if(f.names.includes(p.name)&&p.status==='field')missed.push(p.name);
+      const exceptions=this.flightExceptions;
+      for(const p of this.people)if(this.aboard(p)){
+        p.status='safe';p.intent=undefined;p.dest=undefined;
       }
       this.flight=undefined;
-      this.say(`运输机已离场 · 撤出 ${f.passengers.size} / ${f.names.length} 人${missed.length?' · 留场：'+missed.join('、'):''}`);
+      // Don't advance past a missed passenger or a new contact made while away.
+      // An explicit waypoint still takes precedence over this default suggestion.
+      if(this.people.some(p=>p.status==='field'&&p.missedAt===f.site.id&&f.names.includes(p.name)))this.suggested=f.site.id;
+      else if(this.suggested===f.site.id){
+        const pending=sites.filter(s=>s.roster.length&&!this.active.has(s.id));
+        const available=pending.length?pending:sites.filter(s=>this.active.has(s.id)&&this.eligible(s).length);
+        if(available.length)this.suggested=nearest(available,this.hero).id;
+      }
+      this.say(`运输机已离场 · 撤出 ${f.passengers.size} / ${f.names.length} 人${exceptions?' · '+exceptions:''}`);
     }
   }
   aboard(p:Person){return p.status==='boarding'&&!!this.flight?.passengers.has(p.name);}

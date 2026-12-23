@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {clearLine,contact,dist,open,pathTo,point,sites,type Point} from '../src/mission/level';
+import {clearLine,contact,dist,hatchAt,landing,open,pathTo,point,sites,type Point} from '../src/mission/level';
 import {devices,doorsClose,flightTicks,Operation,setup,touchdown,type Person} from '../src/mission/operation';
 import {HZ,LIMIT} from '../src/mission/outcome';
 import {indoors} from '../src/mission/refuge';
@@ -38,6 +38,55 @@ function interrupt(g:Operation,p:Person){
   const gap=dist(e,p);advance(g,8);
   assert.equal(p.intent,'遇险暂避');assert.ok(dist(e,p)>gap);
 }
+
+test('静默过桥：东路目击不等于封锁，首班飞离后才自动推荐下一站',()=>{
+  const g=new Operation();
+  for(const p of [...setup,contact(sites[1])]){walk(g,p);assert.ok(g.interact());}
+  assert.equal(g.target,'yard');assert.deepEqual(g.destination,landing(sites[1]));
+  assert.equal(g.passage(sites[1]).label,'东路有感染者');assert.match(g.message,/东路/);
+  assert.ok(g.call(g.eligible().map(p=>p.name)));assert.equal(g.obstruction,undefined);
+  advance(g,flightTicks-1);assert.equal(g.target,'yard');assert.equal(g.flight!.passengers.size,3);
+  g.step();assert.equal(g.kills,0);assert.equal(g.hero.hp,g.hero.max);assert.equal(g.stock,5);
+  assert.equal(g.target,'village');assert.deepEqual(g.destination,contact(sites[2]));
+});
+
+test('手选别站不被路过联络覆盖，空运期间改目标只影响离场后；有意留守不是误机',()=>{
+  const g=new Operation();g.enemies=[];
+  for(const p of setup){walk(g,p);assert.ok(g.interact());}
+  assert.ok(g.navigate('post'));assert.ok(!g.navigate('missing'));
+  walk(g,contact(sites[1]));assert.ok(g.interact());assert.deepEqual(g.destination,contact(sites[5]));
+  assert.ok(g.call(['林小满','邵叔']));assert.equal(g.nextWaypoint,'post');
+  assert.ok(g.navigate('clinic'));assert.deepEqual(g.destination,landing(sites[1]));
+  advance(g,flightTicks);assert.deepEqual(g.destination,contact(sites[3]));
+  assert.doesNotMatch(g.message,/误机|阵亡/);assert.equal(g.eligible()[0].name,'任清');
+  assert.equal(g.eligible()[0].missedAt,undefined);
+  walk(g,contact(sites[3]));assert.ok(g.interact());assert.equal(g.nextWaypoint,undefined);
+  assert.deepEqual(g.destination,landing(sites[3]));
+});
+
+test('异地航班执行中联络林场，保留新接应点；可手选在本班飞离后返回原 H',()=>{
+  const g=rescue(sites[2]);assert.equal(g.target,'village');
+  assert.ok(g.call(g.eligible().map(p=>p.name)));walk(g,contact(sites[1]));
+  const blocker=threaten(g,contact(sites[2]));assert.equal(g.obstruction,blocker);
+  assert.ok(g.interact());assert.doesNotMatch(g.message,/有感染者/,'异地航班受阻不能误报到林场');
+  g.enemies=[];assert.deepEqual(g.destination,landing(sites[2]));advance(g,flightTicks-g.flight!.elapsed);
+  assert.deepEqual(g.destination,landing(sites[1]));
+  assert.ok(g.call(['林小满']));assert.ok(g.navigate('yard'));advance(g,flightTicks);
+  assert.deepEqual(g.destination,landing(sites[1]));
+});
+
+test('同一航班区分舱门受阻、阵亡、误机和未报名；手选的下一站不被空返覆盖',()=>{
+  const g=rescue(),[a,b,c]=g.eligible();assert.ok(g.call([a.name,b.name]));
+  assert.ok(g.navigate('post'));advance(g,touchdown);
+  const enemy=threaten(g,hatchAt(sites[1]));assert.equal(g.passage(sites[1]).label,'舱门受阻');
+  // Pin this threat just for the casualty fixture. The gate has to remain blocked.
+  a.hp=0;g.step();assert.equal(a.status,'dead');
+  Object.assign(enemy,contact(sites[1]));assert.equal(g.passage(sites[1]).label,'院门受阻');
+  advance(g,doorsClose-touchdown-1);assert.match(g.flightExceptions,/阵亡：林小满/);assert.match(g.flightExceptions,/误机：邵叔/);
+  advance(g,flightTicks-doorsClose);assert.match(g.message,/阵亡：林小满/);assert.match(g.message,/误机：邵叔/);
+  assert.ok(!g.message.includes(c.name));assert.equal(b.missedAt,'yard');assert.equal(c.missedAt,undefined);
+  assert.deepEqual(g.destination,contact(sites[5]));
+});
 
 test('满载工人遇险先带货拉开距离，清路后自动交付，树、背包和库存守恒',()=>{
   const g=rescue(),[worker]=g.eligible(),tree=g.trees.find(t=>t.x===35&&t.z===9)!;
@@ -96,9 +145,11 @@ test('全程堵门会空返，留场者仍可重新派遣并乘下一班离开',
   assert.equal(g.obstruction,e);assert.ok(group.every(p=>p.intent==='出口受阻'));
   advance(g,flightTicks-touchdown-1);
   assert.equal(g.flight,undefined);assert.match(g.message,/撤出 0 \/ 3/);
-  assert.ok(group.every(p=>p.status==='field'&&indoors(p)&&g.message.includes(p.name)));
+  assert.equal(g.target,'yard');assert.deepEqual(g.destination,landing(sites[1]));
+  assert.match(g.message,/误机.*盐湾林场院内/);
+  assert.ok(group.every(p=>p.status==='field'&&indoors(p)&&g.message.includes(p.name)&&p.missedAt==='yard'));
   assert.equal(g.report,undefined);clear(g);assert.ok(g.call(names));advance(g,flightTicks);
-  assert.ok(group.every(p=>p.status==='safe'));
+  assert.ok(group.every(p=>p.status==='safe'&&!p.missedAt));assert.equal(g.target,'village');
 });
 
 test('末班迟清路：关舱时已出门的误机者逐步回院，截止步只结算真正离场者',()=>{
