@@ -54,9 +54,20 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
     const list=g.eligible();if(!list.length)return notice('H 区 10 米内没有待撤居民 · 在门灯旁按 E 联络');
     flush();windowName='lift';const target=g.pad.name;
     function names(){return Array.from(modal.querySelectorAll<HTMLInputElement>('input:checked'),b=>b.value);}
-    sheet('撤离名单 · '+target,`<p>每班最多 4 人，预计 ${eta(g.tick,touchdown)} 落地（约 2 游戏小时）。先清理通道，落地后有 5 秒接人。${g.tick+flightTicks>LIMIT?'<strong>剩余时间不足以在交接前飞离。</strong>':''}</p><div class="manifest">${list.map(p=>`<label><input type="checkbox" value="${p.name}">${p.name} · ${roleName[p.role]}<span>生命 ${p.hp}　${job(p)}</span></label>`).join('')}</div><p id="op-count"></p>`,'确认呼叫',()=>{if(g.call(names())){close();tactical=false;plan=undefined;selected.clear();}});
+    const consequences=(chosen:string[])=>{
+      const lines:string[]=[];
+      const stay=list.filter(p=>!chosen.includes(p.name));
+      if(stay.length)lines.push('留下：'+stay.map(p=>`${p.name}（${job(p)}）`).join('、'));
+      for(const f of g.forts)if(!f.ready&&chosen.includes(f.builder)){
+        lines.push(`确认后，${f.builder}将停止施工，撤销${devices[f.type].label}并退回 ${f.cost} 木。`);
+      }
+      return lines.join('\n');
+    };
+    sheet('撤离名单 · '+target,`<p>每班最多 4 人，预计 ${eta(g.tick,touchdown)} 落地（约 2 游戏小时）。先清理通道，落地后有 5 秒接人。${g.tick+flightTicks>LIMIT?'<strong>剩余时间不足以在交接前飞离。</strong>':''}</p><div class="manifest">${list.map(p=>`<label><input type="checkbox" value="${p.name}">${p.name} · ${roleName[p.role]}<span>生命 ${p.hp}　${job(p)}</span></label>`).join('')}</div><p id="op-count"></p><p id="op-plan" aria-live="polite"></p>`,'确认呼叫',()=>{if(g.call(names())){close();tactical=false;plan=undefined;selected.clear();}});
     const refresh=()=>{
-      const count=names().length;write('op-count',`选定 ${count} / 4 席　·　附近留守 ${list.length-count} 人`);
+      const chosen=names(),count=chosen.length;
+      write('op-count',`选定 ${count} / 4 席　·　附近留守 ${list.length-count} 人`);
+      write('op-plan',consequences(chosen));
       (get('confirm-op') as HTMLButtonElement).disabled=!count;
       for(const c of modal.querySelectorAll<HTMLInputElement>('input'))c.disabled=!c.checked&&count>=4;
     };

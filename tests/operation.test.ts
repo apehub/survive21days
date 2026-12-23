@@ -166,3 +166,30 @@ test('只用行动输入走遍八个区域，收回档案并把全部人员送�
   }
   assert.equal(g.report?.reason,'cleared');assert.equal(g.report?.evacuated.length,24);assert.equal(g.report?.score,100);assert.ok(g.tick<LIMIT);
 });
+test('五人四座：无效舱单不扰施工，确认只退离场工人的未完蓝图，留守者可完工',()=>{
+  const g=start();g.enemies=[];
+  // 带两名汽修厂队员回林场，确保超额名单中的五人都在呼机范围内。
+  walk(g,contact(sites[4]));assert.ok(g.interact());
+  assert.ok(g.order(g.eligible().slice(0,2).map(p=>p.name),'follow'));
+  walk(g,contact(sites[1]));assert.ok(g.interact());
+  const [stay,leave]=g.eligible().filter(p=>p.site==='yard'&&p.role==='worker');
+  assert.ok(g.build('coil',point(35,0),[leave.name]));const coil=g.forts.at(-1)!;
+  for(let i=0;i<6*HZ&&!coil.ready;i++)g.step();
+  assert.ok(coil.ready);assert.equal(g.stock,7);
+  assert.ok(g.build('mine',point(37,0),[stay.name]));const retained=structuredClone(g.forts);
+  assert.ok(g.build('pit',point(33,0),[leave.name]));assert.equal(g.stock,2);
+  for(let i=0;i<3*HZ&&!leave.work;i++)g.step();
+  assert.ok(leave.work>0);assert.equal(stay.order,'build');
+  const crew=g.eligible().map(p=>p.name);assert.equal(crew.length,5);
+  const state=()=>({flight:g.flight,stock:g.stock,forts:g.forts,people:g.people}),before=structuredClone(state());
+  for(const names of [[],[leave.name,leave.name],[stay.name,'未登记人员'],crew]){
+    assert.equal(g.call(names),false);assert.deepEqual(state(),before);
+  }
+  const building=structuredClone(stay);
+  assert.ok(g.call([leave.name]));assert.equal(leave.status,'boarding');assert.equal(leave.work,0);
+  assert.equal(g.stock,5);assert.deepEqual(g.forts,retained);assert.deepEqual(stay,building);
+  assert.equal(g.call([leave.name]),false);assert.equal(g.call([stay.name]),false);assert.equal(g.stock,5);
+  for(let i=0;i<flightTicks;i++)g.step();
+  assert.equal(leave.status,'safe');assert.equal(stay.status,'field');assert.equal(g.stock,5);
+  assert.deepEqual(g.forts,retained.map(f=>({...f,ready:true})));
+});

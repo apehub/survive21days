@@ -104,10 +104,25 @@ function review(veteran,withUI){
       check($('op-pack').textContent.includes('木材 2')&&$('op-labels').textContent.includes('火坑 · 施工中'),'pit materials reserved before construction');
       const tags=[...$('op-labels').querySelectorAll('.tag')].map(tag=>tag.getBoundingClientRect());
       check($('op-labels').textContent.includes('林小满')&&tags.every((a,i)=>tags.slice(i+1).every(b=>a.top>=b.bottom||a.bottom<=b.top||a.left>=b.right||a.right<=b.left)),'crew and construction labels do not overlap');
-      sample('pit-plan');tap('Tab');frame(4);sample('gate-open');frame(18);
+      sample('pit-plan');tap('KeyX');
+      const toggle=name=>$('hangar').querySelector(`input[value="${name}"]`).click();
+      check($('confirm-op').disabled&&$('op-plan').textContent.includes('任清（施工）'),'empty manifest shows current work without committing');
+      toggle('林小满');toggle('邵叔');
+      check($('op-plan').textContent==='留下：任清（施工）'&&$('op-count').textContent.includes('2 / 4'),'preview exactly who stays');
+      if(withUI)overlay('stay','pit-plan');
+      toggle('任清');toggle('邵叔');
+      check($('op-plan').textContent.includes('留下：邵叔（守备）')&&$('op-plan').textContent.includes('任清将停止施工，撤销火坑并退回 3 木'),'preview construction refund for selected builder only');
+      const footer=$('confirm-op').parentElement.getBoundingClientRect();
+      check(footer.top>=$('op-plan').getBoundingClientRect().bottom&&footer.bottom<=innerHeight,'manifest actions remain visible below refund');
+      if(withUI)overlay('refund','pit-plan');
+      toggle('任清');check(!$('op-plan').textContent.includes('退回'),'deselecting builder clears refund');
+      toggle('任清');click('dismiss-op');frame();
+      check(!$('hangar').firstElementChild&&$('op-pack').textContent.includes('木材 2')&&$('op-labels').textContent.includes('火坑 · 施工中'),'dismiss keeps materials reserved and construction active');
+      tap('Tab');frame(4);sample('gate-open');frame(18);
       tap('Tab');frame();check($('op-labels').textContent.includes('火坑 · 已启用'),'crew completed pit');sample('pit-ready');tap('Tab');frame();
       tap('KeyX');check($('hangar').querySelectorAll('input').length===3,'three survivors in manifest');
       for(const input of $('hangar').querySelectorAll('input'))input.click();
+      check(!$('op-plan').textContent&&!$('confirm-op').disabled,'boarding after completion does not cancel a finished fort');
       if(withUI){sample('manifest');overlay('manifest','manifest');}
       click('confirm-op');click('op-speed');click('op-speed');
       frame(4);check($('op-labels').textContent.includes('燃烧'),'pit ignited during flight');sample('pit-burn');
@@ -152,7 +167,7 @@ function reviewSheet(layers){
     writeFileSync(resolve(out,`ui-${id}.html`),source);
     return `<iframe title="${id}" width="${width}" height="${height}" src="ui-${id}.html"></iframe>`;
   });
-  assert.equal(frames.length,14);
+  assert.equal(frames.length,16);
   const {width,height}=layers.room;
   for(let i=0;i<frames.length;i+=2){
     const pair=`ui-${i/2+1}`,sheet=resolve(out,pair+'.html');
