@@ -10,8 +10,18 @@ const html=readFileSync('dist/index.html','utf8');
 assert.equal(html.match(/;base64,Z2xURg/g)?.length,12);
 assert.ok(!/<script[^>]+src=|<link[^>]+stylesheet/.test(html));
 const out=resolve('art/source/checks/mission');mkdirSync(out,{recursive:true});
-function review(veteran){
-  const $=id=>document.getElementById(id),samples={},steps=[];
+function review(veteran,withUI){
+  const $=id=>document.getElementById(id),samples={},steps=[],layers={};
+  // Snapshot the real controls at the same instant as each WebGL frame. The optional
+  // review sheet is assembled offline, without executing the game or touching saves.
+  function overlay(id,scene){
+    if(!withUI||veteran)return;
+    const root=document.getElementById('mission-ui').cloneNode(true);
+    const canvas=root.querySelector('canvas');
+    if(canvas){const image=document.createElement('img');image.src=scene+'.png';canvas.replaceWith(image);}
+    for(const input of root.querySelectorAll('input'))input.toggleAttribute('checked',input.checked);
+    layers[id]={scene,body:root.outerHTML,width:innerWidth,height:innerHeight};
+  }
   // This context belongs to the review fixture only. Never touch the live file's profile.
   const career='survive21days:rescue:career:1';
   localStorage.setItem(career,JSON.stringify({version:1,merit:veteran?100:0}));
@@ -19,7 +29,7 @@ function review(veteran){
   let now,callback,done=false;
   function finish(error){
     if(done)return;done=true;const p=document.createElement('pre');p.id='report';
-    p.textContent=JSON.stringify({steps,error:error?String(error.stack??error):undefined,ui:error?document.body.innerText.slice(0,700):undefined,samples});document.body.replaceChildren(p);
+    p.textContent=JSON.stringify({steps,error:error?String(error.stack??error):undefined,ui:error?document.body.innerText.slice(0,700):undefined,samples,layers});document.body.replaceChildren(p);
   }
   window.addEventListener('error',e=>finish(e.error||e.message));
   window.addEventListener('unhandledrejection',e=>finish(e.reason));
@@ -35,7 +45,10 @@ function review(veteran){
     if(!callback||!$('accept-op'))return setTimeout(run,20);
     const c=$('world').querySelector('canvas');c.setPointerCapture=()=>{};
     const pointer=(type,button,x,y)=>c.dispatchEvent(new PointerEvent(type,{button,clientX:x,clientY:y,bubbles:true,pointerId:1}));
-    const sample=id=>{samples[id]=c.toDataURL('image/png').split(',')[1];};
+    const sample=id=>{
+      samples[id]=c.toDataURL('image/png').split(',')[1];
+      if(['room','orders','day','pit-plan','lift','night'].includes(id))overlay(id,id);
+    };
     try{
       now=performance.now()+400;frame();
       check($('op-high-risk').disabled===!veteran,'rank controls mission availability');
@@ -83,7 +96,9 @@ function review(veteran){
       sample('pit-plan');tap('Tab');frame(15);
       tap('Tab');frame();check($('op-labels').textContent.includes('火坑 · 已启用'),'crew completed pit');sample('pit-ready');tap('Tab');frame();
       tap('KeyX');check($('hangar').querySelectorAll('input').length===3,'three survivors in manifest');
-      for(const input of $('hangar').querySelectorAll('input'))input.click();click('confirm-op');click('op-speed');click('op-speed');
+      for(const input of $('hangar').querySelectorAll('input'))input.click();
+      if(withUI){sample('manifest');overlay('manifest','manifest');}
+      click('confirm-op');click('op-speed');click('op-speed');
       frame(4);check($('op-labels').textContent.includes('燃烧'),'pit ignited during boarding');sample('pit-burn');
       frame(3);sample('lift');frame(9);check($('op-saved').textContent.startsWith('03'),'airlift departure credits three');
       check(!$('op-labels').textContent.includes('燃烧'),'pit expired after damage window');
@@ -98,6 +113,7 @@ function review(veteran){
       for(let i=0;i<100&&!$('return-room');i++)frame();
       check(!!$('return-room')&&$('brief').textContent.includes('行动失败'),'death recall');
       check(JSON.parse(localStorage.getItem(career)).merit===0,'failed mission earns no merit');
+      if(withUI){frame();sample('report');overlay('report','report');}
       click('return-room');check(!!$('accept-op'),'back in operations room');
       click('accept-op');frame();click('launch-op');tap('Space');click('confirm-op');frame();
       check($('op-saved').textContent==='00 / 24'&&$('op-hp').textContent==='120/120'&&$('op-speed').textContent==='1×'&&$('op-task').textContent.includes('领取'),'next operation starts clean');
@@ -106,14 +122,38 @@ function review(veteran){
   }
   window.addEventListener('load',run);
 }
+const withUI=process.env.MISSION_UI==='1';
+function reviewSheet(layers){
+  const css=html.slice(html.lastIndexOf('<style rel='),html.lastIndexOf('</style>')+8);
+  assert.ok(css.includes('.sb-room')&&css.includes('#watch'),'bundled mission and room CSS');
+  const frames=Object.entries(layers).map(([id,{scene,body,width,height}])=>{
+    const backdrop=id==='orders'?'':`<main id="world"><img style="display:block;width:100vw;height:100vh" src="${scene}.png"></main>`;
+    const source=`<!doctype html><meta charset="utf-8">${css}<body class="mission">${backdrop}${body}`;
+    writeFileSync(resolve(out,`ui-${id}.html`),source);
+    return `<iframe title="${id}" width="${width}" height="${height}" src="ui-${id}.html"></iframe>`;
+  });
+  assert.equal(frames.length,8);
+  const {width,height}=layers.room;
+  for(let i=0;i<frames.length;i+=2){
+    const pair=`ui-${i/2+1}`,sheet=resolve(out,pair+'.html');
+    writeFileSync(sheet,'<!doctype html><meta charset="utf-8"><style>body{margin:0;display:grid;background:#081419;gap:4px}iframe{border:0;display:block}</style>'+frames.slice(i,i+2).join(''));
+    const result=spawnSync(bin,['--headless=new','--no-first-run','--disable-background-networking','--hide-scrollbars',
+      `--user-data-dir=${resolve(out,'profile')}`,'--force-device-scale-factor=1',`--window-size=${width},${height*2+4}`,
+      '--virtual-time-budget=2000',`--screenshot=${resolve(out,pair+'.png')}`,pathToFileURL(sheet).href],{encoding:'utf8',timeout:60000});
+    if(result.error)throw result.error;
+    assert.equal(result.status,0,result.stderr.slice(-500));
+  }
+  console.log('UI composites:',Object.keys(layers));
+}
 for(const veteran of [false,true]){
-const source=resolve(out,veteran?'veteran.html':'fixture.html');writeFileSync(source,html.replace('<head>',()=>`<head><script>(${review.toString()})(${veteran})</script>`));
+const source=resolve(out,veteran?'veteran.html':'fixture.html');writeFileSync(source,html.replace('<head>',()=>`<head><script>(${review.toString()})(${veteran},${withUI})</script>`));
 const flags=['--headless=new','--no-first-run','--no-default-browser-check','--disable-background-networking','--enable-unsafe-swiftshader','--use-angle=swiftshader','--window-size=960,650','--force-device-scale-factor=1',`--user-data-dir=${resolve(out,'profile')}`,'--virtual-time-budget=16000'];
 const result=spawnSync(bin,[...flags,'--dump-dom',pathToFileURL(source).href],{encoding:'utf8',maxBuffer:64*1024*1024,timeout:230000});
 if(result.error)throw result.error;
 const data=result.stdout.match(/<pre id="report">(.*?)<\/pre>/s);
 assert.ok(data,result.stderr.slice(-600)+' '+result.stdout.slice(-500));
-const {samples,...state}=JSON.parse(data[1].replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&amp;','&'));
+const {samples,layers,...state}=JSON.parse(data[1].replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&amp;','&'));
 for(const [k,v] of Object.entries(samples))writeFileSync(resolve(out,k+'.png'),Buffer.from(v,'base64'));
 console.log(state,Object.keys(samples));assert.ok(!state.error,state.error);
+if(withUI&&!veteran)reviewSheet(layers);
 }
