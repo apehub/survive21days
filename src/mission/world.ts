@@ -7,7 +7,7 @@ import {createFlight} from './flight';
 import {createTerrain} from './terrain';
 import {orders} from './orders';
 import {firePit} from './embers';
-import {dist,key,landing,point,refuges,type Point,sites} from './level';
+import {dist,key,landing,liftHeading,point,refuges,type Point,sites} from './level';
 import {Operation,archiveBox,aircraftProgress,panel,radio,type Actor,type Fort,type Trace} from './operation';
 import {HZ} from './outcome';
 import propsUrl from '../../art/review/props/props.glb?url';
@@ -142,7 +142,7 @@ export async function world(host:HTMLElement){
     }
     flight.searchCase.visible=!room&&!air&&!g.archive&&g.active.has('shop');
     const f=g.flight,progress=f?aircraftProgress(f.elapsed):null;
-    flight.draw(time,room?null:air?drop:g.phase===0?1:null,f&&progress!==null?{...landing(f.site),progress}:null,g.support);
+    flight.draw(time,room?null:air?drop:g.phase===0?1:null,f&&progress!==null?{...landing(f.site),heading:liftHeading(f.site),progress}:null,g.support);
     for(const p of people.values())p.model.root.visible=false;
     if(!room)actor(g.hero,'hero',time,false,playerY);
     if(!room)for(const guard of g.support)if(guard.status==='field')actor(guard,'guard',time,selected.has(guard.name),playerY);

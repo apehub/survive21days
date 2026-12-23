@@ -1,4 +1,4 @@
-import {clearLine,contact,dist,evacuationLane,key,landing,nearest,open,pathTo,point,refuges,refugeAt,sites,woods,type Point,type Role,type Site} from './level';
+import {clearLine,contact,dist,evacuationLane,hatchAt,key,landing,nearest,open,pathTo,point,refuges,refugeAt,sites,woods,type Point,type Role,type Site} from './level';
 import {advanceDoors,blockedRoute,crossGate,escapePoint,indoors,postDuty,type Resident} from './refuge';
 import {clock,DAY,finish,HZ,type Ledger} from './outcome';
 
@@ -102,7 +102,7 @@ export class Operation {
   readonly team:Person[];
   trees=woods.map(p=>({...p,wood:12}));
   report?:ReturnType<typeof finish>;
-  flight?:{site:Site;elapsed:number;names:string[];passengers:Set<string>};
+  flight?:{site:Site;elapsed:number;names:string[];passengers:Set<string>;nextBoard:number};
   target='yard';message='';messageUntil=0;events:string[]=[];
   private lastCell='';
   constructor(loadout:'ammo'|'medical'='ammo',rank=0,private seed=1729,exercise=false){
@@ -145,7 +145,7 @@ export class Operation {
     if(!f||f.elapsed>=doorsClose)return;
     for(const p of this.people){
       if(p.status!=='boarding'||this.aboard(p))continue;
-      const threat=blockedRoute(this.enemies,indoors(p)?p.home!.exit:p,landing(f.site));
+      const threat=blockedRoute(this.enemies,indoors(p)?p.home!.exit:p,p.dest!);
       if(threat)return threat;
     }
   }
@@ -153,7 +153,11 @@ export class Operation {
   get canFly(){return this.ready&&this.active.has(this.pad.id)&&dist(this.hero,landing(this.pad))<=9;}
   eligible(s=this.pad){return this.people.filter(p=>p.status==='field'&&dist(p,landing(s))<=10);}
   get canDispatch(){return !this.report&&!this.flight&&this.canFly&&this.eligible().length>0;}
-  atHatch(p:Person){return p.status==='boarding'&&!!this.flight&&dist(p,landing(this.flight.site))<=2;}
+  atHatch(p:Person){
+    const f=this.flight;
+    return p.status==='boarding'&&!!f&&flightPhase(f.elapsed)==='loading'&&
+      !p.crossing&&!indoors(p)&&dist(p,hatchAt(f.site))<=.43;
+  }
   say(text:string){this.message=text;this.messageUntil=this.tick+HZ*5;this.events.unshift(text);this.events.length=Math.min(this.events.length,8);return false;}
   private explore(){
     const k=key(this.hero);if(k===this.lastCell)return;this.lastCell=k;
@@ -207,16 +211,22 @@ export class Operation {
     if(this.report||this.flight)return false;
     const site=this.pad,available=this.eligible(site);
     if(!this.canFly||!names.length||names.length>4||new Set(names).size!==names.length||!names.every(n=>available.some(p=>p.name===n)))return this.say('名单无效 · 每班最多 4 人，仅可接走停机区附近的队员');
-    this.flight={site,elapsed:0,names:[...names],passengers:new Set()};
-    for(const p of available)if(names.includes(p.name)){this.release(p);p.status='boarding';p.dest=landing(site);}
+    this.flight={site,elapsed:0,names:[...names],passengers:new Set(),nextBoard:touchdown};
+    for(const p of available)if(names.includes(p.name)){
+      this.release(p);p.status='boarding';p.order='hold';p.dest=hatchAt(site);
+    }
     this.say(`收到，${site.name} ${names.length} 人 · 请先清理通往 H 区的路`);return true;
   }
   private depart(){
     const f=this.flight;if(!f)return;
     f.elapsed++;
     if(f.elapsed===touchdown)this.say('机舱已开 · 掩护人员登机');
-    if(f.elapsed>=touchdown&&f.elapsed<doorsClose){
-      for(const p of this.people)if(this.atHatch(p))f.passengers.add(p.name);
+    if(f.elapsed>=f.nextBoard&&f.elapsed<doorsClose){
+      const next=this.people.find(p=>!this.aboard(p)&&this.atHatch(p));
+      if(next){
+        f.passengers.add(next.name);next.intent='已登机';next.walking=false;
+        f.nextBoard=f.elapsed+Math.round(HZ*.3);
+      }
     }
     if(f.elapsed===doorsClose){
       for(const p of this.people)if(p.status==='boarding'&&!this.aboard(p)){
@@ -229,7 +239,7 @@ export class Operation {
     if(f.elapsed>=flightTicks){
       const missed:string[]=[];
       for(const p of this.people){
-        if(this.aboard(p))p.status='safe';
+        if(this.aboard(p)){p.status='safe';p.intent=undefined;p.dest=undefined;}
         else if(f.names.includes(p.name)&&p.status==='field')missed.push(p.name);
       }
       this.flight=undefined;
@@ -406,7 +416,7 @@ export class Operation {
       }
       if(waiting){
         p.intent=loading?'赶往机舱':'原地候机';
-        if(loading)go(p,p.dest!,5.5,.8);
+        if(loading)go(p,p.dest!,5.5,.27);
         return;
       }
       if(p.order==='return'&&gate){

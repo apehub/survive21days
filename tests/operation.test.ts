@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Operation,flightTicks,fireTicks,setup,archiveBox,weapons,approach,touchdown,doorsClose,aircraftProgress,flightPhase} from '../src/mission/operation';
-import {dist,point,sites,pathTo,nearest,clearLine,contact,landing,refuges,inCourt,open,type Point} from '../src/mission/level';
+import {dist,point,sites,pathTo,nearest,clearLine,contact,landing,hatchAt,type Point} from '../src/mission/level';
 import {DAY,HZ,LIMIT} from '../src/mission/outcome';
 
 function defend(g:Operation,move:Partial<{dx:number,dz:number}>={}){
@@ -66,13 +66,26 @@ test('停机位只在有可登机居民且运输机空闲时提示呼叫，到�
   assert.ok(group.every(p=>p.status==='safe'&&!g.atHatch(p)));
   assert.equal(g.canFly,true);assert.equal(g.canDispatch,false);assert.equal(g.prompt,'');
 });
+test('同时等在侧门的人也要逐个登机；落地前、关舱后都不能补登',()=>{
+  const g=start();walk(g,contact(sites[1]));g.interact();g.enemies=[];
+  const crew=g.eligible();assert.ok(g.call(crew.map(p=>p.name)));
+  const f=g.flight!,step=hatchAt(f.site);
+  for(const [i,p] of crew.entries())Object.assign(p,point(step.x+(i-1)*.32,step.z));
+  for(let i=1;i<touchdown;i++)g.step();
+  assert.equal(f.passengers.size,0);assert.ok(crew.every(p=>!g.atHatch(p)));
+  g.step();assert.equal(f.passengers.size,1);
+  while(f.elapsed<doorsClose){const n=f.passengers.size;g.step();assert.ok(f.passengers.size<=n+1);}
+  assert.equal(f.passengers.size,3);assert.ok(crew.every(p=>g.aboard(p)&&!g.atHatch(p)));
+});
+
 test('错过窗口者不能被吸入机舱；离场报告保留名字，原地可重新呼机',()=>{
   const g=start();walk(g,contact(sites[1]));g.interact();g.enemies=[];
   const [a,b]=g.eligible();assert.ok(g.call([a.name,b.name]));
   const f=g.flight!;f.elapsed=doorsClose-2;
-  Object.assign(a,point(32,3));Object.assign(b,point(37,3));g.step();
-  assert.ok(g.aboard(a));assert.ok(!g.aboard(b));g.step();assert.equal(b.status,'field');
-  Object.assign(b,point(32,3));while(g.flight)g.step();
+  const step=hatchAt(f.site);
+  Object.assign(a,step);Object.assign(b,landing(f.site));g.step();
+  assert.ok(g.aboard(a));assert.ok(!g.aboard(b),'站在 H 中心不等于到了侧门');g.step();assert.equal(b.status,'field');
+  Object.assign(b,step);while(g.flight)g.step();
   assert.ok(g.message.includes(b.name));assert.equal(a.status,'safe');assert.equal(b.status,'field');
   assert.ok(g.call([b.name]));assert.ok(!g.call([b.name]));
 });

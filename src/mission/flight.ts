@@ -4,8 +4,7 @@ import flightUrl from '../../art/review/flight/flight.glb?url';
 import { supply } from './operation';
 
 const { clamp, smoothstep } = THREE.MathUtils;
-const heading = -.98;
-type Lift = { x:number; z:number; progress:number };
+type Lift = { x:number; z:number; heading:number; progress:number };
 
 export async function createFlight(scene:THREE.Scene, soft:THREE.Texture) {
   const { scene:kit } = await new GLTFLoader().loadAsync(flightUrl);
@@ -44,7 +43,6 @@ export async function createFlight(scene:THREE.Scene, soft:THREE.Texture) {
   }
   const pad = shadow(3.96, 6.4), ground = shadow(2.32, 1.7);
   pad.rotation.order = 'YXZ';
-  pad.rotation.y = heading;
   ground.rotation.order = 'YXZ';
   ground.rotation.y = -.17;
   const beacon = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -86,7 +84,8 @@ export async function createFlight(scene:THREE.Scene, soft:THREE.Texture) {
     });
     aircraft.visible = pad.visible = lift !== null;
     if (!lift) return;
-    const p = lift.progress;
+    const {progress:p,heading}=lift;
+    pad.rotation.y=heading;
     const inbound = clamp((.35-p)/.35, 0, 1), outbound = clamp((p-.7)/.3, 0, 1);
     const travel = inbound+outbound;
     // Rise over nearby trees before gaining horizontal speed. Anchor the skids at

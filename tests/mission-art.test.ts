@@ -2,7 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {Box3, Mesh} from 'three';
+import {Box3, Mesh, Vector3} from 'three';
+import {contact,dist,hatchAt,landing,liftHeading,sites} from '../src/mission/level';
 
 const models={
   'cast/hero':['hero','head','rifle','satchel','spine','armL','armR','hipL','hipR'],
@@ -23,6 +24,16 @@ for(const [file,names] of Object.entries(models))test(`审核件 ${file} 可离�
   const box=new Box3().setFromObject(scene);
   assert.ok(Math.abs(box.min.y)<.03);
   if(file.startsWith('cast/'))assert.ok(box.max.y>1.6&&box.max.y<2.1);
+  if(file==='flight/flight'){
+    const hull=scene.getObjectByName('transport')!,door=scene.getObjectByName('hatch')!;
+    for(const s of sites){
+      const h=landing(s),step=hatchAt(s);
+      hull.position.set(h.x,.3,h.z);hull.rotation.y=liftHeading(s);
+      const threshold=door.getWorldPosition(new Vector3());
+      assert.ok(dist(step,threshold)<.28,`${s.name} 踏板应在滑动舱门外`);
+      assert.ok(dist(step,contact(s))<dist(h,contact(s)));
+    }
+  }
   if(file==='props/refuge'){
     const left=scene.getObjectByName('slideL')!,right=scene.getObjectByName('slideR')!;
     assert.ok(Math.abs(left.position.z-5.4)<.01 && Math.abs(right.position.z-5.4)<.01);

@@ -54,6 +54,16 @@ export function open(x:number,z:number) {
 export const total = sites.reduce((n,s)=>n+s.roster.length,0);
 export const roleName:Record<Role,string>={worker:'工人',civilian:'居民',guard:'护卫',medic:'医生'};
 export const landing = (s:Point)=>point(s.x,s.z+3);
+// The GLB's working door is on local +X. Park that side towards the yard,
+// and use the step outside it as the single boarding target, not the H circle.
+export function liftHeading(s:Site){
+  const gate=contact(s),pad=landing(s);
+  return Math.atan2(pad.z-gate.z,gate.x-pad.x);
+}
+export function hatchAt(s:Site){
+  const pad=landing(s),angle=liftHeading(s);
+  return point(pad.x+1.32*Math.cos(angle),pad.z-1.32*Math.sin(angle));
+}
 // Keep the approach to every gate and the path to the pad free of blueprints.
 export function evacuationLane(p:Point){
   return refuges.some((r,i)=>{
