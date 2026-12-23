@@ -1,4 +1,4 @@
-import './style.css';
+import css from './style.css?inline';
 import { Vector3 } from 'three';
 import { CAPACITY, type Cell } from '../rts/haul';
 import { loadKit, world } from './field';
@@ -174,4 +174,7 @@ async function start() {
   reset(false);el('hud').hidden=false;
   requestAnimationFrame(frame);
 }
-start().catch(e=>{console.error(e);el('hud').hidden=true;text('world',`无法打开三维林场：${e.message}。请用支持 WebGL 2 的桌面浏览器并开启硬件加速。`);});
+export function yard(){
+  const style=document.createElement('style');style.textContent=css;document.head.append(style);
+  start().catch(e=>{console.error(e);el('hud').hidden=true;text('world',`无法打开三维林场：${e.message}。请用支持 WebGL 2 的桌面浏览器并开启硬件加速。`);});
+}

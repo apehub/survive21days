@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 const exe=process.argv[2] || ['C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','/usr/bin/chromium','/usr/bin/google-chrome'].find(p=>existsSync(p));
 assert.ok(exe,'Specify a local Chromium executable');
 const html=readFileSync('dist/index.html','utf8');
-assert.equal(html.match(/;base64,Z2xURg/g)?.length,7,'seven embedded GLBs');
+assert.equal(html.match(/;base64,Z2xURg/g)?.length,11,'seven yard + four mission GLBs');
 const out=resolve('art/source/checks');mkdirSync(out,{recursive:true});
 // Supply a deterministic frame clock, but run the unmodified production module, renderer and input handlers.
 function bench(record) {
@@ -96,7 +96,7 @@ function bench(record) {
 }
 const source=resolve(out,'fixture.html');
 writeFileSync(source,html.replace('<head>',()=>`<head><script>(${bench.toString()})(${process.env.YARD_RECORD==='1'})</script>`));
-const result=spawnSync(exe,['--headless=new','--no-first-run','--no-default-browser-check','--disable-background-networking','--enable-unsafe-swiftshader','--use-angle=swiftshader','--window-size=1280,800','--force-device-scale-factor=1',`--user-data-dir=${resolve(out,'isolated-profile')}`,'--virtual-time-budget=5000','--dump-dom',pathToFileURL(source).href],{encoding:'utf8',maxBuffer:64*1024*1024,timeout:180000});
+const result=spawnSync(exe,['--headless=new','--no-first-run','--no-default-browser-check','--disable-background-networking','--enable-unsafe-swiftshader','--use-angle=swiftshader','--window-size=1280,800','--force-device-scale-factor=1',`--user-data-dir=${resolve(out,'isolated-profile')}`,'--virtual-time-budget=5000','--dump-dom',pathToFileURL(source).href+'?yard'],{encoding:'utf8',maxBuffer:64*1024*1024,timeout:480000});
 if(result.error)throw result.error;
 const match=result.stdout.match(/<pre id="report">(.*?)<\/pre>/s);
 if(!match)throw Error(`No verification result: ${result.stderr.slice(-900)} ${result.stdout.slice(-460)}`);

@@ -1,0 +1,98 @@
+// Exercise the bundled file via production DOM handlers. Only the animation clock is stepped externally.
+import {readFileSync,writeFileSync,existsSync,mkdirSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import assert from 'node:assert/strict';
+const bin=process.argv[2]||['C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','/usr/bin/chromium'].find(existsSync);
+assert.ok(bin,'Pass a local Chromium path');
+const html=readFileSync('dist/index.html','utf8');
+assert.equal(html.match(/;base64,Z2xURg/g)?.length,11);
+assert.ok(!/<script[^>]+src=|<link[^>]+stylesheet/.test(html));
+const out=resolve('art/source/checks/mission');mkdirSync(out,{recursive:true});
+function review(veteran){
+  const $=id=>document.getElementById(id),samples={},steps=[];
+  // This context belongs to the review fixture only. Never touch the live file's profile.
+  const career='survive21days:rescue:career:1';
+  localStorage.setItem(career,JSON.stringify({version:1,merit:veteran?100:0}));
+  const check=(x,label)=>{if(!x)throw Error(label);steps.push(label);};
+  let now,callback,done=false;
+  function finish(error){
+    if(done)return;done=true;const p=document.createElement('pre');p.id='report';
+    p.textContent=JSON.stringify({steps,error:error?String(error.stack??error):undefined,ui:error?document.body.innerText.slice(0,700):undefined,samples});document.body.replaceChildren(p);
+  }
+  window.addEventListener('error',e=>finish(e.error||e.message));
+  window.addEventListener('unhandledrejection',e=>finish(e.reason));
+  const logError=console.error.bind(console);console.error=(...args)=>{logError(...args);finish(new Error(args.join(' ').slice(0,2500)));};
+  window.requestAnimationFrame=fn=>{callback=fn;return 1;};
+  const frame=(n=1,dt=200)=>{for(let i=0;i<n;i++){now+=dt;const fn=callback;callback=undefined;fn(now);}};
+  const click=id=>{const el=$(id);if(!el||el.disabled)throw Error('unavailable: '+id);el.click();};
+  const key=(code,up=false)=>window.dispatchEvent(new KeyboardEvent(up?'keyup':'keydown',{code,bubbles:true,cancelable:true}));
+  const tap=code=>{key(code);key(code,true);};
+  function run(){
+    if(done)return;
+    if($('world')?.textContent.includes('未能加载'))return finish($('world').textContent);
+    if(!callback||!$('accept-op'))return setTimeout(run,20);
+    const c=$('world').querySelector('canvas');c.setPointerCapture=()=>{};
+    const pointer=(type,button,x,y)=>c.dispatchEvent(new PointerEvent(type,{button,clientX:x,clientY:y,bubbles:true,pointerId:1}));
+    const sample=id=>{samples[id]=c.toDataURL('image/png').split(',')[1];};
+    try{
+      now=performance.now()+400;frame();
+      check($('op-high-risk').disabled===!veteran,'rank controls mission availability');
+      if(veteran){
+        click('op-high-risk');click('accept-op');frame();check($('brief').textContent.includes('断潮'),'exercise orders');
+        document.querySelector('input[value="medical"]').click();click('launch-op');frame(6);sample('squad-drop');
+        frame(11);check($('hangar').textContent.includes('空勤支援'),'land with support');click('confirm-op');frame();
+        check($('op-pack').textContent.includes('急救 4')&&$('op-ammo').textContent.includes('/ 84'),'medical kit and rank reserves');
+        tap('Tab');frame();check($('op-squad').querySelectorAll('.unitrow').length===2&&$('op-saved').textContent==='00 / 24','two escorts outside manifest');
+        finish();return;
+      }
+      sample('room');click('accept-op');frame();check(!!$('launch-op'),'briefing');
+      click('launch-op');frame(6);sample('drop');tap('Space');frame();click('confirm-op');frame();sample('day');
+      click('op-intel');const map=$('hangar').querySelector('dialog[open]');check(!!map,'intel');
+      map.querySelector('.sb-row[data-site="post"]').click();check(map.querySelector('.sb-file').innerText.includes('失联小队')&&!map.innerText.includes('周远'),'no identity leak');
+      map.querySelector('.sb-go').click();check(!$('hangar').firstElementChild,'confirm navigation');tap('KeyM');
+      check($('hangar').querySelector('.sb-nav').textContent.includes('公路检查站'),'navigation persisted');
+      $('hangar').querySelector('.sb-row[data-site="yard"]').click();$('hangar').querySelector('.sb-go').click();
+      tap('Space');const t=$('op-sun').textContent;frame(2);check($('op-sun').textContent===t,'pause');tap('Space');
+      tap('KeyE');key('KeyW');frame(3);key('KeyW',true);tap('KeyE');key('KeyD');frame(4);key('KeyD',true);tap('KeyE');
+      key('KeyD');key('KeyS');frame(4);key('KeyS',true);key('KeyD',true);tap('KeyE');frame();
+      check($('op-task').textContent.includes('林场'),'all four field devices');sample('bridge');
+      tap('KeyQ');frame();check($('op-mode').textContent.includes('精准点射'),'precision fire selector');tap('KeyQ');
+      key('KeyD');frame(21);key('KeyD',true);
+      for(let n=0;n<10;n++){
+        const bar=document.querySelector('#op-labels .hp');if(!bar)break;
+        const r=bar.getBoundingClientRect();pointer(n?'pointermove':'pointerdown',0,r.x+r.width/2,r.bottom+24);frame();
+      }
+      pointer('pointerup',0,innerWidth*.76,innerHeight*.5);
+      check(!$('op-ammo').textContent.startsWith('24')&&!document.querySelector('#op-labels .hp'),'shoot');tap('KeyE');frame();sample('yard');
+      tap('Tab');frame();click('op-all');click('op-harvest');frame();check($('op-squad').innerText.includes('采集'),'direct gathering orders');
+      click('op-follow');tap('Tab');frame();tap('KeyX');check($('hangar').querySelectorAll('input').length===3,'three survivors in manifest');
+      for(const input of $('hangar').querySelectorAll('input'))input.click();click('confirm-op');click('op-speed');click('op-speed');
+      frame(7);sample('lift');frame(9);check($('op-saved').textContent.startsWith('03'),'airlift departure credits three');
+      const noon=$('op-sun').textContent;sample('afternoon');
+      for(let i=0;i<60&&$('op-sun')&&!$('op-sun').textContent.includes('夜间');i++){
+        if(parseInt($('op-hp').textContent)<75)tap('KeyF');
+        const enemy=document.querySelector('#op-labels .hp')?.getBoundingClientRect();
+        if(enemy)pointer('pointerdown',2,enemy.x+enemy.width/2,enemy.bottom+22);
+        frame();if(enemy)pointer('pointerup',2,enemy.x,enemy.y);
+      }
+      check($('op-sun')?.textContent.includes('夜间')&&noon!==$('op-sun').textContent,'nightfall');frame(4);sample('night');
+      for(let i=0;i<100&&!$('return-room');i++)frame();
+      check(!!$('return-room')&&$('brief').textContent.includes('行动失败'),'death recall');click('return-room');check(!!$('accept-op'),'back in operations room');
+      finish();
+    }catch(e){finish(e);}
+  }
+  window.addEventListener('load',run);
+}
+for(const veteran of [false,true]){
+const source=resolve(out,veteran?'veteran.html':'fixture.html');writeFileSync(source,html.replace('<head>',()=>`<head><script>(${review.toString()})(${veteran})</script>`));
+const flags=['--headless=new','--no-first-run','--no-default-browser-check','--disable-background-networking','--enable-unsafe-swiftshader','--use-angle=swiftshader','--window-size=960,650','--force-device-scale-factor=1',`--user-data-dir=${resolve(out,'profile')}`,'--virtual-time-budget=16000'];
+const result=spawnSync(bin,[...flags,'--dump-dom',pathToFileURL(source).href],{encoding:'utf8',maxBuffer:64*1024*1024,timeout:230000});
+if(result.error)throw result.error;
+const data=result.stdout.match(/<pre id="report">(.*?)<\/pre>/s);
+assert.ok(data,result.stderr.slice(-600)+' '+result.stdout.slice(-500));
+const {samples,...state}=JSON.parse(data[1].replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&amp;','&'));
+for(const [k,v] of Object.entries(samples))writeFileSync(resolve(out,k+'.png'),Buffer.from(v,'base64'));
+console.log(state,Object.keys(samples));assert.ok(!state.error,state.error);
+}

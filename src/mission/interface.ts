@@ -1,0 +1,163 @@
+import {dist,key,roleName,sites,landing, type Point} from './level';
+import {archiveBox,devices,flightTicks,Operation,setup,specialties,weapons,type Device,type Person} from './operation';
+import {HZ} from './outcome';
+import {intel} from './intel';
+import './game.css';
+
+const two=(n:number)=>String(n).padStart(2,'0');
+const get=(id:string)=>document.getElementById(id)!;
+const write=(id:string,value:string)=>{const el=get(id);if(el.textContent!==value)el.textContent=value;};
+const fmt=(n:number)=>`${two(Math.floor(n/60))}:${two(n%60)}`;
+const job=(p:Person)=>p.status==='boarding'?'候机':({build:'施工',harvest:p.log?'背运 '+p.log:'采集',follow:'跟随',move:'移动',hold:'守备'}[p.order]);
+const button=(id:string,title:string,k='')=>`<button data-op="${id}" id="op-${id}">${title}${k?` <kbd>${k}</kbd>`:''}</button>`;
+const isDevice=(id:string):id is Device=>id==='mine'||id==='coil'||id==='fence';
+export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:number},flush:()=>void){
+  const root=get('watch'),modal=get('hangar');root.hidden=false;
+  const selected=new Set<string>();let plan:Device|undefined,paused=false,tactical=false,speed=1,windowName='';
+  let toast='',lastRoster='',until=0;
+  const notice=(s:string)=>{toast=s;until=performance.now()+2600;};
+  root.innerHTML=`<div class="topline"><div class="strip"><div><small id="op-sun"></small><div class="code" id="op-day"></div></div><i class="pipe"></i><div><small>安全撤离</small><div class="code mint" id="op-saved"></div></div><i class="pipe compact-hide"></i><div class="compact-hide"><small>阵亡 / 待撤</small><div id="op-lost"></div></div></div>
+    <div class="strip">${button('intel','情报','M')}${button('speed','1×')}${button('pause','暂停')}${button('help','?')}</div></div>
+    <div class="objective pane" id="op-objective"><small id="op-sector"></small><strong id="op-task"></strong><em id="op-desc"></em></div>
+    <div id="op-labels"></div><div class="target-dir" id="op-dir"></div><div class="boxselect" id="op-box" hidden></div>
+    <div class="prompt" id="op-prompt" hidden></div><div class="pause-alt" id="op-paused" hidden>行动暂停　·　空格继续</div>
+    <div class="msg" id="op-msg" role="status" hidden></div><div class="keys" id="op-keys"></div>
+    <div class="squad pane" id="op-squad" hidden></div>
+    <div class="bottomline"><div class="strip"><div><small>生命 <span id="op-hp"></span></small><div class="bar"><i id="op-health"></i></div></div><i class="pipe"></i><div><small id="op-mode"></small><div class="code" id="op-ammo"></div></div>
+      <div class="compact-hide" id="op-pack"></div></div>
+      <div class="strip">${button('heal','急救','F')}${button('command','指挥','Tab')}${button('build','工事','B')}${button('lift','撤离','X')}</div></div>`;
+  const box=get('op-box'),squad=get('op-squad');
+  function close(){windowName='';modal.querySelector('dialog')?.close();modal.replaceChildren();root.inert=false;flush();}
+  function sheet(title:string,content:string,action:string,accept:()=>void,cancel=true){
+    modal.innerHTML=`<section class="sheet" role="dialog" aria-modal="true" aria-label="${title}"><small>临江联合救援指挥部　/　${g.highRisk?'OP–01H':'OP–01'}</small><h2>${title}</h2>${content}<footer>${cancel?'<button id="dismiss-op">返回行动</button>':'<small>泵站岛 · 空降完成</small>'}<button id="confirm-op" class="primary">${action}</button></footer></section>`;
+    root.inert=true;get('confirm-op').onclick=accept;
+    (modal.querySelector<HTMLInputElement>('input')??get('confirm-op')).focus({preventScroll:true});
+    if(cancel)get('dismiss-op').onclick=close;
+  }
+  function intro(){
+    flush();windowName='intro';
+    sheet(g.highRisk?'高危演习 · 断潮':'作战情报 · 留盏灯',`<p><strong>任务目标</strong>　找回盐湾 ${g.people.length} 名登记人员，分批送离。进入 H 区不等于获救，运输机离场才计数。</p>${g.highRisk?'<p><strong>空勤支援</strong>　两名护卫随队空降，不占营救名额。每晚另有 3 个敌方信号。</p>':''}<p><strong>当地情报</strong>　泵站岛仅东侧一座桥通向林场。先领取身边的橙色空投箱，按提示依次部署设施。</p><p><strong>行动期限</strong>　最多 21 天。无人待撤则提前收队；到期由其他部队接手。阵亡只回传你一人，行动失败。</p><p><kbd>WASD</kbd> 移动　<kbd>E</kbd> 交互　<kbd>M</kbd> 情报　<kbd>?</kbd> 帮助</p>`,'开始行动',close,false);
+  }
+  function lift(){
+    if(g.flight)return notice('运输机正在执行本次任务');
+    if(!g.canFly)return notice('靠近已开通的 H 区再呼叫运输机');
+    const list=g.eligible();if(!list.length)return notice('10 米内没有可登机人员，先让队员跟随到 H 区');
+    flush();windowName='lift';const target=g.pad.name;
+    function names(){return Array.from(modal.querySelectorAll<HTMLInputElement>('input:checked'),b=>b.value);}
+    sheet('撤离名单 · '+target,`<p>每班最多 4 人。未选者继续留守或跟随。飞机到达前，请保护队员走进 H 区。</p><div class="manifest">${list.map(p=>`<label><input type="checkbox" value="${p.name}">${p.name} · ${roleName[p.role]}<span>生命 ${p.hp}　${job(p)}</span></label>`).join('')}</div><p id="op-count"></p>`,'确认呼叫',()=>{if(g.call(names())){close();tactical=false;plan=undefined;selected.clear();}});
+    const refresh=()=>{
+      const count=names().length;write('op-count',`选定 ${count} / 4 席　·　附近留守 ${list.length-count} 人`);
+      (get('confirm-op') as HTMLButtonElement).disabled=!count;
+      for(const c of modal.querySelectorAll<HTMLInputElement>('input'))c.disabled=!c.checked&&count>=4;
+    };
+    modal.querySelector('.manifest')!.addEventListener('change',refresh);refresh();
+  }
+  function roster(){
+    const group=g.team.filter(p=>p.status==='field');
+    const html=`<h3>战术指挥　<span class="amber">${selected.size} / ${group.length}</span></h3><div class="mi-flex">${button('all','全选')}${button('follow','跟随')}${button('hold','守备')}${button('harvest','采木')}</div><p>左键点选或框选，右键空地移动，右键树木采运。按 Tab 返回行动。</p><div class="mi-flex">${(Object.keys(devices) as Device[]).map(id=>`<button data-op="${id}" class="${plan===id?'active':''}">${devices[id].label} ${devices[id].cost}木</button>`).join('')}</div><p>${plan?'左键在附近选址 · 右键取消':'选择工人后可安排施工'}</p>${group.map(p=>`<button class="unitrow ${selected.has(p.name)?'active':''}" data-name="${p.name}"><span>${p.name} <span class="rank">${roleName[p.role]}</span></span><span>${job(p)} · ${p.hp}/${p.max}</span><small>${specialties[p.role].skill}${p.role==='guard'?` · 余弹 ${p.ammo}`:''}</small></button>`).join('')||'<p>过桥找到林场求救点，按 E 救援后即可指挥。</p>'}`;
+    if(html!==lastRoster){squad.innerHTML=html;lastRoster=html;}
+  }
+  function select(names:string[],append=false){
+    if(!append)selected.clear();
+    for(const n of names)if(selected.has(n))selected.delete(n);else selected.add(n);
+    roster();
+  }
+  function act(id:string){
+    if(windowName){if(id===windowName||id==='escape')close();return;}
+    if(tactical&&id==='pause'){tactical=false;plan=undefined;flush();return;}
+    if(id==='pause'||(paused&&id==='escape')){paused=!paused;flush();return;}
+    if(id==='help'){
+      windowName='help';flush();sheet('行动手册',`<p><strong>行动</strong>　WASD 移动，Shift 加速，滚轮缩放。移动鼠标瞄准，按住左键射击，右键近战；R 装填，F 急救。Q 在自动步枪和精准点射之间切换。点射可贯穿两人，但开火间隔更长、枪声惊动范围更大。</p><p><strong>搜救</strong>　M 打开情报设定目标。跟随金色指引，到站点中心 4 米内按 E 接应及补给。医生在附近治疗，护卫自动射击。</p><p><strong>指挥</strong>　Tab 暂停布置，点人或框选，右键移动或采木。B 选择工事，选工人后点空地。再按 Tab 恢复。工人运回才入库。</p><p><strong>撤离</strong>　带队接近已开通的 H 区，按 X 选择最多 4 人，守住 12 秒。空格暂停。每个昼夜 90 秒，最后一天结束强制撤离。</p>`,'知道了',close,false);return;
+    }
+    if(id==='intel'){
+      windowName='intel';flush();intel(modal,g,(id:string)=>{g.target=id;close();notice('已更新导航目标');},close);return;
+    }
+    if(paused)return;
+    if(id==='speed'){speed=speed===1?2:speed===2?4:1;return;}
+    if(id==='command'||id==='build'||id==='escape'){
+      tactical=id==='build'||(id==='command'&&!tactical);plan=undefined;flush();
+      if(tactical)roster();return;
+    }
+    if(id==='lift'){lift();return;}
+    if(isDevice(id)&&tactical){plan=plan===id?undefined:id;roster();return;}
+    if(tactical){
+      if(id==='all')select(g.team.filter(p=>p.status==='field').map(p=>p.name));
+      if(id==='harvest'||id==='hold'||id==='follow'){g.order([...selected],id);roster();}
+      return;
+    }
+    if(id==='interact'){if(g.ready&&g.prompt==='呼叫运输机')lift();else g.interact();}
+    if(id==='mode')g.switchMode();
+    if(id==='reload')g.reloadGun();
+    if(id==='heal'&&!g.heal())notice(g.meds?'生命已满':'急救包已用完');
+  }
+  root.onclick=e=>{
+    const b=(e.target as HTMLElement).closest('button');if(!b)return;b.blur();
+    if(b.dataset.name)select([b.dataset.name],true);else if(b.dataset.op)act(b.dataset.op);
+  };
+  function click(button:number,p:Point,from:{x:number;y:number},to:{x:number;y:number},add:boolean){
+    if(!tactical||paused||windowName)return;
+    if(plan){if(button===2||g.build(plan,p,[...selected]))plan=undefined;roster();return;}
+    if(button===2){
+      const tree=g.trees.find(t=>t.wood>0&&g.seen.has(key(t))&&[0,1,2,3].some(h=>{const q=screen(t,h);return Math.hypot(to.x-q.x,to.y-q.y)<24;}));
+      g.order([...selected],tree?'harvest':'move',tree??p);roster();return;
+    }
+    const rect=Math.hypot(to.x-from.x,to.y-from.y)>5;
+    const group=g.team.filter(a=>a.status==='field').map(a=>({p:screen(a,1),a}));
+    const hit=group.filter(({p})=>rect?(p.x-from.x)*(p.x-to.x)<=0&&(p.y-from.y)*(p.y-to.y)<=0:Math.hypot(to.x-p.x,to.y-p.y)<24);
+    select(hit.slice(0,rect?hit.length:1).map(h=>h.a.name),add);
+  }
+  function drag(a?:{x:number;y:number},b?:{x:number;y:number}){
+    box.hidden=!a||!b||!tactical;if(a&&b)Object.assign(box.style,{left:Math.min(a.x,b.x)+'px',top:Math.min(a.y,b.y)+'px',width:Math.abs(a.x-b.x)+'px',height:Math.abs(a.y-b.y)+'px'});
+  }
+  const labels=get('op-labels');let used=0;
+  function label(p:Point,h:number,str:string,style='',health?:number){
+    const {x,y}=screen(p,h);if(x<10||x>innerWidth-10||y<38||y>innerHeight-40)return;
+    let item=labels.children[used++] as HTMLElement;if(!item){item=document.createElement('div');labels.append(item);}
+    item.style.left=Math.round(x)+'px';item.style.top=Math.round(y)+'px';item.className=health===undefined?'tag '+style:'hp';
+    if(health!==undefined){if(!item.firstElementChild)item.innerHTML='<i></i>';(item.firstElementChild as HTMLElement).style.width=`${100*health}%`;}
+    else if(item.textContent!==str||item.firstElementChild)item.textContent=str;
+  }
+  function paint(){
+    const t=g.time,s=g.site,focus=g.destination,flight=g.flight;
+    for(const name of selected)if(!g.team.some(p=>p.status==='field'&&p.name===name))selected.delete(name);
+    const safe=g.people.filter(p=>p.status==='safe').length,dead=g.people.filter(p=>p.status==='dead').length;
+    write('op-sun',`${t.night>.5?'夜间':'白天'} · ${fmt(t.minute)}`);write('op-day',`DAY ${two(t.day)} / 21`);
+    write('op-saved',`${two(safe)} / ${g.people.length}`);write('op-lost',`${two(dead)} / ${two(g.people.length-safe-dead)}`);
+    write('op-hp',`${g.hero.hp}/${g.hero.max}`);get('op-health').style.width=`${100*g.hero.hp/g.hero.max}%`;
+    write('op-mode',g.phase?`${weapons[g.fireMode].name} · Q`:'待领装备');
+    write('op-ammo',g.reload?'装填中':`${two(g.mag)} / ${g.ammo}`);write('op-pack',`急救 ${g.meds}　木材 ${g.stock}${g.archive?'　档案 ✓':''}`);
+    write('op-speed',speed+'×');write('op-pause',paused?'继续':'暂停');get('op-paused').hidden=!paused;
+    get('op-command').classList.toggle('active',tactical);get('op-lift').classList.toggle('active',g.canFly&&!!g.eligible().length);
+    get('op-objective').classList.toggle('warn',t.day===21);
+    write('op-sector',`${s.name}　/　${t.day===21?'强制撤离 '+fmt(t.remaining):g.highRisk?'OP–01H　断潮':'OP–01　留盏灯'}`);
+    const target=sites.find(n=>n.id===g.target)!;
+    const title=!g.ready?`${g.phase+1} / 4　${setup[g.phase].label}`:g.active.has(g.target)?`前往 ${target.name} 集结`:`接应 · ${target.name}`;
+    write('op-task',flight?`${flight.site.name} · 空运 ${Math.ceil((flightTicks-flight.elapsed)/HZ)} 秒`:title+'　'+Math.round(dist(focus,g.hero))+' m');
+    write('op-desc',flight?'守住停机区，离场后计入人数':!g.ready?'金色标记附近按 E 交互':g.canFly&&g.eligible().length?'按 X 选人撤离，也可让队员跟随':'按 M 更换目标 · 在站点中心按 E');
+    const prompt=g.ready?g.prompt:dist(focus,g.hero)<=3.5?g.prompt:'';
+    get('op-prompt').hidden=!prompt||tactical||!!flight||paused;write('op-prompt',`[ E ]　${prompt}`);
+    const msg=performance.now()<until?toast:g.messageUntil>g.tick?g.message:'';
+    get('op-msg').hidden=!msg;write('op-msg',msg);
+    write('op-keys',tactical?'战术暂停　/　左键框选 · 右键移动或采木 · Tab 继续':g.phase?'WASD 移动　·　Shift 跑　·　左键射击　·　右键近战　·　R 换弹　·　E 交互':'WASD 移动　·　鼠标瞄准　·　E 交互　·　空格暂停');
+    const dest=screen(focus,.2),dir=get('op-dir');
+    dir.hidden=dest.x>80&&dest.x<innerWidth-80&&dest.y>95&&dest.y<innerHeight-95;
+    const dx=dest.x-innerWidth/2,dy=dest.y-innerHeight/2;
+    const ratio=Math.min((innerWidth/2-66)/Math.max(.1,Math.abs(dx)),(innerHeight/2-110)/Math.max(.1,Math.abs(dy)));
+    dir.style.left=innerWidth/2+dx*ratio+'px';dir.style.top=innerHeight/2+dy*ratio+'px';
+    write('op-dir',`${['→','↘','↓','↙','←','↖','↑','↗'][(Math.round(Math.atan2(dy,dx)*4/Math.PI)+8)%8]} ${g.ready?target.name:'目标'}`);
+    squad.hidden=!tactical;if(tactical)roster();
+    used=0;
+    if(!g.ready)label(focus,1.65,setup[g.phase].label,'gold');
+    if(!g.archive&&g.active.has('shop')&&dist(g.hero,archiveBox)<=14)label(archiveBox,1.15,'支线 · 工程档案','gold');
+    for(const s of sites)if(dist(s,g.hero)<14){
+      if(!g.active.has(s.id)&&g.ready)label(s,2.95,`${s.name} · 求救 ${s.roster.length}`,'gold');
+      else if(g.ready&&tactical)label(landing(s),.3,'H · '+s.name,'green');
+    }
+    for(const p of g.team)if(p.status==='field'||(p.status==='boarding'&&!g.aboard(p)))label(p,2.25,tactical?`${p.name} · ${job(p)}`:p.name,'green');
+    for(const e of g.enemies)if(dist(e,g.hero)<=14)label(e,2.05,'','',e.hp/e.max);
+    if(tactical)for(const t of g.trees)if(t.wood&&g.seen.has(key(t)))label(t,3.5,`${t.wood} 木`);
+    while(labels.children.length>used)labels.lastElementChild!.remove();
+  }
+  return {paint,act,click,drag,intro,selected,get blocked(){return paused||!!windowName||tactical;},get panel(){return !!windowName;},get tactical(){return tactical;},get speed(){return speed;},
+    pause(){if(!paused&&!windowName&&!tactical)act('pause');},dispose(){root.onclick=null;root.replaceChildren();root.hidden=true;modal.replaceChildren();}};
+}
