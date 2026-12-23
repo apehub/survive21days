@@ -55,6 +55,8 @@ function review(veteran){
       click('launch-op');frame(6);check($('world').contains(c)&&c.clientWidth===innerWidth,'full width landing camera');sample('drop');
       tap('Space');frame();check($('watch').inert&&document.activeElement===$('confirm-op'),'briefing input isolated');
       click('confirm-op');frame();check(!$('watch').inert,'controls restored');sample('day');
+      click('op-audio');check($('op-audio').getAttribute('aria-pressed')==='false','mute audio');
+      click('op-audio');frame();check($('op-audio').getAttribute('aria-pressed')==='true','restore audio');
       click('op-intel');const map=$('hangar').querySelector('dialog[open]');check(!!map,'intel');
       map.querySelector('.sb-row[data-site="post"]').click();check(map.querySelector('.sb-file').innerText.includes('失联小队')&&!map.innerText.includes('周远'),'no identity leak');
       map.querySelector('.sb-go').click();check(!$('hangar').firstElementChild,'confirm navigation');tap('KeyM');
@@ -85,7 +87,11 @@ function review(veteran){
       }
       check($('op-sun')?.textContent.includes('夜间')&&noon!==$('op-sun').textContent,'nightfall');frame(4);sample('night');
       for(let i=0;i<100&&!$('return-room');i++)frame();
-      check(!!$('return-room')&&$('brief').textContent.includes('行动失败'),'death recall');click('return-room');check(!!$('accept-op'),'back in operations room');
+      check(!!$('return-room')&&$('brief').textContent.includes('行动失败'),'death recall');
+      check(JSON.parse(localStorage.getItem(career)).merit===0,'failed mission earns no merit');
+      click('return-room');check(!!$('accept-op'),'back in operations room');
+      click('accept-op');frame();click('launch-op');tap('Space');click('confirm-op');frame();
+      check($('op-saved').textContent==='00 / 24'&&$('op-hp').textContent==='120/120'&&$('op-speed').textContent==='1×'&&$('op-task').textContent.includes('领取'),'next operation starts clean');
       finish();
     }catch(e){finish(e);}
   }

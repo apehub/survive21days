@@ -3,6 +3,7 @@ import { HZ } from './outcome';
 import { controls } from './interface';
 import { room,type Loadout,type Report } from './briefing';
 import { world } from './world';
+import { soundscape } from './audio';
 
 // A local, single-player career. Never overwrite an unreadable or newer profile.
 const profile='survive21days:rescue:career:1';
@@ -27,7 +28,10 @@ async function start(){
   const host=get('world'),brief=get('brief'),watch=get('watch');host.className='busy';
   const view=await world(host);host.className='';const canvas=view.canvas;
   let g=new Operation(),ui:ReturnType<typeof controls>|undefined;
-  const record=career(),keys=new Set<string>();
+  const record=career(),keys=new Set<string>(),audio=soundscape();
+  // Capture initial gestures before the briefing overlay consumes them.
+  window.addEventListener('pointerdown',audio.unlock,true);
+  window.addEventListener('keydown',audio.unlock,true);
   let stage:'room'|'drop'|'play'='room',stamp=performance.now(),acc=0,drop=0,dirty=true;
   let cursor:{x:number;y:number}|undefined,drag:{x:number;y:number}|undefined;
   let shot=false,swing=false,tap=false,bash=false;
@@ -40,11 +44,11 @@ async function start(){
   function lounge(report?:Report){
     flush();ui?.dispose();ui=undefined;stage='room';view.reset();
     if(report)record.award(report.merit);
-    g=new Operation();dirty=true;
+    g=new Operation();dirty=true;audio.update(g,'room',0);
     room(brief,record.merit,launch,report);
     get('local-warning').hidden=record.enabled;
   }
-  function land(){stage='play';drop=1;ui=controls(g,view.project,flush);ui.intro();dirty=true;}
+  function land(){stage='play';drop=1;ui=controls(g,view.project,flush,audio);ui.intro();dirty=true;audio.update(g,'paused',drop);}
   function keydown(e:KeyboardEvent){
     if(e.ctrlKey||e.metaKey||e.altKey||stage==='room')return;
     if(stage==='drop'){if(e.code==='Space'||e.code==='Escape'){e.preventDefault();land();}return;}
@@ -57,9 +61,10 @@ async function start(){
   window.addEventListener('keydown',keydown);
   window.addEventListener('keyup',e=>keys.delete(e.code));
   window.addEventListener('resize',()=>{view.resize();dirty=true;});
-  window.addEventListener('blur',()=>{flush();ui?.pause();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){flush();ui?.pause();}stamp=performance.now();});
-  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();flush();ui?.pause();get('gpu-warning').hidden=false;});
+  function interrupt(){flush();ui?.pause();audio.update(g,'paused',drop);}
+  window.addEventListener('blur',interrupt);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)interrupt();stamp=performance.now();});
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();interrupt();get('gpu-warning').hidden=false;});
   canvas.addEventListener('webglcontextrestored',()=>{dirty=true;get('gpu-warning').hidden=true;});
   canvas.addEventListener('contextmenu',e=>e.preventDefault());
   const pos=(e:PointerEvent)=>({x:e.clientX,y:e.clientY});
@@ -86,7 +91,8 @@ async function start(){
       if(screen){view.briefing(screen,now);dirty=true;}
       else if(dirty){view.field();view.draw(g,'room',new Set(),0);dirty=false;}
     }else if(stage==='drop'){
-      drop=Math.min(1,drop+dt/3);view.draw(g,'drop',new Set(),drop);if(drop>=1)land();
+      drop=Math.min(1,drop+dt/3);view.draw(g,'drop',new Set(),drop);
+      audio.update(g,'drop',drop);if(drop>=1)land();
     }else if(ui){
       const aim=cursor?view.aim(cursor.x,cursor.y,g):undefined;
       if(!ui.blocked){
@@ -94,8 +100,11 @@ async function start(){
         while(acc>=1&&!g.report){
           g.step({dx:down('KeyD')-down('KeyA'),dz:down('KeyS')-down('KeyW'),sprint:!!(down('ShiftLeft')||down('ShiftRight')),aim,shoot:shot||tap,melee:swing||bash});
           acc--;tap=bash=false;
+          // A 4-tick shot can start and expire within one accelerated frame.
+          if(acc>=1&&g.tick%3===0)audio.update(g,'play',drop);
         }
       }
+      audio.update(g,ui.blocked?'paused':'play',drop);
       if(g.report)lounge(g.report);
       else{
         const floor=cursor?view.unproject(cursor.x,cursor.y):undefined;

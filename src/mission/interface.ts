@@ -11,13 +11,13 @@ const fmt=(n:number)=>`${two(Math.floor(n/60))}:${two(n%60)}`;
 const job=(p:Person)=>p.status==='boarding'?'候机':({build:'施工',harvest:p.log?'背运 '+p.log:'采集',follow:'跟随',move:'移动',hold:'守备'}[p.order]);
 const button=(id:string,title:string,k='')=>`<button data-op="${id}" id="op-${id}">${title}${k?` <kbd>${k}</kbd>`:''}</button>`;
 const isDevice=(id:string):id is Device=>id==='mine'||id==='coil'||id==='fence';
-export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:number},flush:()=>void){
+export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:number},flush:()=>void,audio:{readonly enabled:boolean;toggle():boolean}){
   const root=get('watch'),modal=get('hangar');root.hidden=false;
   const selected=new Set<string>();let plan:Device|undefined,paused=false,tactical=false,speed=1,windowName='';
   let toast='',lastRoster='',until=0;
   const notice=(s:string)=>{toast=s;until=performance.now()+2600;};
   root.innerHTML=`<div class="topline"><div class="strip"><div><small id="op-sun"></small><div class="code" id="op-day"></div></div><i class="pipe"></i><div><small>安全撤离</small><div class="code mint" id="op-saved"></div></div><i class="pipe compact-hide"></i><div class="compact-hide"><small>阵亡 / 待撤</small><div id="op-lost"></div></div></div>
-    <div class="strip">${button('intel','情报','M')}${button('speed','1×')}${button('pause','暂停')}${button('help','?')}</div></div>
+    <div class="strip">${button('intel','情报','M')}${button('speed','1×')}${button('pause','暂停')}${button('audio','音效')}${button('help','?')}</div></div>
     <div class="objective pane" id="op-objective"><small id="op-sector"></small><strong id="op-task"></strong><em id="op-desc"></em></div>
     <div id="op-labels"></div><div class="target-dir" id="op-dir"></div><div class="boxselect" id="op-box" hidden></div>
     <div class="prompt" id="op-prompt" hidden></div><div class="pause-alt" id="op-paused" hidden>行动暂停　·　空格继续</div>
@@ -27,6 +27,12 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
       <div class="compact-hide" id="op-pack"></div></div>
       <div class="strip">${button('heal','急救','F')}${button('command','指挥','Tab')}${button('build','工事','B')}${button('lift','撤离','X')}</div></div>`;
   const box=get('op-box'),squad=get('op-squad');
+  function audioButton(){
+    write('op-audio',audio.enabled?'音效开':'已静音');
+    get('op-audio').setAttribute('aria-label','战场音效');
+    get('op-audio').setAttribute('aria-pressed',String(audio.enabled));
+  }
+  audioButton();
   function close(){windowName='';modal.querySelector('dialog')?.close();modal.replaceChildren();root.inert=false;flush();}
   function sheet(title:string,content:string,action:string,accept:()=>void,cancel=true){
     modal.innerHTML=`<section class="sheet" role="dialog" aria-modal="true" aria-label="${title}"><small>临江联合救援指挥部　/　${g.highRisk?'OP–01H':'OP–01'}</small><h2>${title}</h2>${content}<footer>${cancel?'<button id="dismiss-op">返回行动</button>':'<small>泵站岛 · 空降完成</small>'}<button id="confirm-op" class="primary">${action}</button></footer></section>`;
@@ -64,6 +70,7 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
   }
   function act(id:string){
     if(windowName){if(id===windowName||id==='escape')close();return;}
+    if(id==='audio'){audio.toggle();audioButton();return;}
     if(tactical&&id==='pause'){tactical=false;plan=undefined;flush();return;}
     if(id==='pause'||(paused&&id==='escape')){paused=!paused;flush();return;}
     if(id==='help'){
