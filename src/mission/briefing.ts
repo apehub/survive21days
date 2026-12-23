@@ -3,10 +3,13 @@ import type { finish } from './outcome';
 import './briefing.css';
 
 export type Loadout = 'ammo' | 'medical';
-export type Report = NonNullable<ReturnType<typeof finish>>;
+export type Report = Omit<NonNullable<ReturnType<typeof finish>>, 'highRisk'> & { highRisk?: boolean };
 
 type Page = 'home' | 'brief' | 'report';
-const rankOf = (merit: number) => Math.min(5, Math.max(0, Math.floor(merit / 100)));
+const ranks = ['未授衔', '引灯士', '护航士', '巡湾尉', '破潮校', '灯塔将'];
+const rankOf = (merit: number) => Math.min(ranks.length - 1, Math.max(0, Math.floor(merit / 100)));
+const standard = { code: 'OP-01', title: '留盏灯', intro: '泵站的灯还亮着，夜班的人却没回来。<br>沿旧公路搜救失联人员，掩护他们登上运输机。' };
+const exercise = { code: 'OP-01H', title: '断潮', intro: '盐湾高危演习：游荡感染者增多，每晚再增 3 只。<br>两名护卫随你空降，生还可多得 50% 军功。' };
 const roster = sites.flatMap(site => site.roster);
 const destinations = sites.filter(site => site.roster.length).length;
 
@@ -25,9 +28,9 @@ const waveform = [3,5,2,7,13,9,5,14,20,12,4,7,3,9,15,24,17,8,10,4,3,6,3,10,14,9,
 function service(merit: number) {
   const rank = rankOf(merit);
   const percent = rank === 5 ? 100 : merit % 100;
-  const target = rank === 5 ? '满阶' : `/ ${(rank + 1) * 100}`;
+  const target = rank === 5 ? '满级' : `/ ${(rank + 1) * 100}`;
   return `<div class="sb-service">
-    <div class="sb-agent"><b>精英战士</b><span>${rank ? `勋阶 ${rank} 级` : '暂无头衔'}</span></div>
+    <div class="sb-agent"><b>精英战士</b><span>${rank ? `军衔 ${rank} 级 · ` : ''}${ranks[rank]}</span></div>
     <div class="sb-merit"><div>累计军功 <b>${merit}</b><span>${target}</span></div>
       <span class="sb-meter"><i style="width:${percent}%"></i></span>
     </div>
@@ -48,15 +51,25 @@ function primary(id: string, action: string) {
   return `<button class="sb-primary" type="button" id="${id}">${action}${arrow}</button>`;
 }
 
-function home(rank: number) {
+function home(rank: number, highRisk: boolean) {
+  const mission = highRisk ? exercise : standard;
   return `<div class="sb-content">
     <div class="sb-logo">
       <div class="sb-kicker">临江市 · 盐湾行动</div>
       <h1>生存<span>21</span>天</h1>
     </div>
     <div class="sb-order">
-      <h2><span class="sb-op">OP-01</span>留盏灯</h2>
-      <p>泵站的灯还亮着，夜班的人却没回来。<br>沿旧公路搜救失联人员，掩护他们登上运输机。</p>
+      <div class="sb-missions" role="radiogroup" aria-label="选择盐湾行动">
+        <label>
+          <input type="radio" name="sb-op" id="op-standard" value="standard" ${highRisk ? '' : 'checked'}>
+          <span><b>${standard.code}</b>${standard.title}</span><small>常规任务 · 单人空降</small>
+        </label>
+        <label>
+          <input type="radio" name="sb-op" id="op-high-risk" value="high-risk" ${highRisk ? 'checked' : ''} ${rank ? '' : 'disabled'}>
+          <span><b>${exercise.code}</b>${exercise.title}</span><small>${rank ? '高危演习 · 三人空降' : '高危演习 · 100 军功解锁'}</small>
+        </label>
+      </div>
+      <p class="sb-intro" aria-live="polite">${mission.intro}</p>
       <dl class="sb-numbers">
         <div><dt>登记目标</dt><dd><b>${total}</b>人</dd></div>
         <div><dt>搜救站点</dt><dd><b>${destinations}</b>处</dd></div>
@@ -68,7 +81,7 @@ function home(rank: number) {
   <div class="sb-aside">${monitor('泵站岛　/　初始投送区')}</div>
   <div class="sb-foot">
     <div><span class="sb-ranks" aria-hidden="true">${Array.from({length: 5}, (_, i) => `<i${i < rank ? ' class="earned"' : ''}></i>`).join('')}</span>
-      ${rank === 5 ? '勋阶已满 · 每次出动备弹 +60' : '每 100 军功晋升一级 · 每级备弹 +12 · 最高 5 级'}
+      ${rank === 5 ? '军衔已满级 · 每次出动备弹 +60' : `每 100 军功晋升一级 · 下一级 ${ranks[rank + 1]} · 每级备弹 +12 · 最高 5 级`}
     </div>
     <a href="?yard">林场旧样板 ${mark('M5 19 18 6 M8 6h10v10')}</a>
   </div>`;
@@ -79,14 +92,18 @@ const controls = [
   ['E', '交互'], ['R', '换弹'], ['F', '急救'], ['B', '部署'],
   ['Tab', '指挥'], ['X', '撤离名单'], ['M', '任务情报'], ['空格', '暂停']
 ];
-function briefing(rank: number) {
+function briefing(rank: number, highRisk: boolean) {
+  const mission = highRisk ? exercise : standard;
+  const orders = highRisk
+    ? `“盐湾有更多游荡感染者，每晚再增 3 只。两名护卫随你空降，不计入 ${total} 人名单。接上林场夜班，别让他们掉队。”`
+    : `“这次由你单人空降。先在泵站岛恢复通信，再向东过桥，接应林场夜班。登记册上有 ${total} 个人。能多带一个回来，就多带一个。”`;
   const counts = Object.entries({civilian: '平民', worker: '工人', medic: '医生', guard: '护卫'})
     .map(([role, label]) => `<span>${label} <b>${roster.filter(([, r]) => r === role).length}</b></span>`).join('');
   return `<div class="sb-content">
     <div class="sb-orders">
-      <h1><span class="sb-op">OP-01</span>留盏灯</h1>
-      <h2 class="sb-label">将军简报</h2>
-      <p>“先在泵站岛恢复通信，再向东过桥，接应林场夜班。登记册上有 ${total} 个人。能多带一个回来，就多带一个。”</p>
+      <h1><span class="sb-op">${mission.code}</span>${mission.title}</h1>
+      <h2 class="sb-label">将军简报${highRisk ? '　/　高危演习' : ''}</h2>
+      <p>${orders}</p>
       <div class="sb-counts">${counts}</div>
       <div class="sb-tape">
         <div>陶姨　/　求救录音转写</div><strong>“看见那盏灯就到了。”</strong>
@@ -96,10 +113,11 @@ function briefing(rank: number) {
         <div><dt>落地</dt><dd>靠近空投按 E 领取装备，按指引完成部署。</dd></div>
         <div><dt>空运</dt><dd>在站点接应人员，靠近 H 区按 X 选人，每班最多 4 人。</dd></div>
         <div><dt>支线</dt><dd>前往汽修厂，回收工程档案。</dd></div>
+        ${highRisk ? '<div><dt>军功</dt><dd>生还另奖行动评分的 50%，向下取整。</dd></div>' : ''}
       </dl>
     </div>
     <div class="sb-ready">
-      <div class="sb-kit-head"><h2 id="sb-kit-title">携行物资</h2><span>二选一${rank ? `　/　勋阶另加 ${rank * 12} 发备弹` : ''}</span></div>
+      <div class="sb-kit-head"><h2 id="sb-kit-title">携行物资</h2><span>二选一${rank ? `　/　军衔另加 ${rank * 12} 发备弹` : ''}</span></div>
       <div class="sb-kit" role="radiogroup" aria-labelledby="sb-kit-title">
         <label><input type="radio" name="sb-kit" value="ammo" checked><span>${ammo}<span>弹药包<b>备弹 +36</b></span></span></label>
         <label><input type="radio" name="sb-kit" value="medical"><span>${med}<span>医疗包<b>急救 +2</b></span></span></label>
@@ -108,7 +126,9 @@ function briefing(rank: number) {
     </div>
   </div>
   <div class="sb-aside">
-    ${monitor('泵站岛　/　初始投送区')}
+    <div class="sb-monitor sb-stage">
+      <div class="sb-live">作战室 / 将军简报</div>
+    </div>
     <div class="sb-info">
       <h2 class="sb-label">撤离规则</h2>
       <dl class="sb-notes">
@@ -132,14 +152,19 @@ function result(report: Report) {
 function afterAction(report: Report, merit: number) {
   const [heading, detail] = result(report);
   const rank = rankOf(merit);
-  const promoted = rank > rankOf(merit - report.merit);
+  const mission = report.highRisk ? exercise : standard;
+  const previousRank = rankOf(merit - report.merit);
+  const promotion = rank > previousRank ? `晋升至 ${rank} 级${ranks[rank]}！` : '';
+  const perk = rank ? `下次出动备弹 +${rank * 12}` : ranks[0];
+  const next = rank === 5 ? '已达满级' : `再获 ${(rank + 1) * 100 - merit} 军功晋级`;
+  const bonus = report.reason === 'recall' ? '阵亡不计军功' : `本次军功已含演习奖励 +${report.merit - report.score}`;
   const groups = [
     ['已撤离', report.evacuated], ['阵亡', report.dead], ['待救', report.remaining]
   ] as const;
   const count = groups.reduce((sum, [, names]) => sum + names.length, 0) || total;
   const ratio = (n: number) => `${+(n * 100 / count).toFixed(1)}%`;
   return `<div class="sb-content">
-    <div class="sb-kicker">OP-01　留盏灯　/　第 ${report.day} 天</div>
+    <div class="sb-kicker">${mission.code}　${mission.title}　/　第 ${report.day} 天</div>
     <h1 class="sb-${report.reason}">${heading}</h1>
     <p>${detail}</p>
     <dl class="sb-numbers">
@@ -149,7 +174,9 @@ function afterAction(report: Report, merit: number) {
     </dl>
     <dl class="sb-notes">
       <div><dt>支线</dt><dd>汽修厂工程档案 · ${report.archive ? '已回收' : '未回收'}</dd></div>
-      <div><dt>勋阶</dt><dd>${promoted ? `晋升至 ${rank} 级！` : ''}${rank ? `下次出动备弹 +${rank * 12}` : '暂无头衔'} · ${rank === 5 ? '已达满阶' : `再获 ${(rank + 1) * 100 - merit} 军功晋级`}</dd></div>
+      ${report.highRisk ? `<div><dt>高危</dt><dd>${bonus} · 随队护卫不计入名单</dd></div>` : ''}
+      <div><dt>军衔</dt><dd>${promotion}${perk} · ${next}</dd></div>
+      ${!previousRank && rank ? '<div><dt>解锁</dt><dd>OP-01H 断潮 · 两名护卫随队空降</dd></div>' : ''}
     </dl>
     ${primary('return-room', '回到作战室')}
   </div>
@@ -163,15 +190,16 @@ function afterAction(report: Report, merit: number) {
   </div>`;
 }
 
-export function room(host: HTMLElement, merit: number, launch: (kit: Loadout) => void, report?: Report): void {
+export function room(host: HTMLElement, merit: number, launch: (kit: Loadout, highRisk: boolean) => void, report?: Report): void {
+  const rank = rankOf(merit);
+  let highRisk = false;
   const root = document.createElement('div');
   root.tabIndex = -1;
   host.replaceChildren(root);
   function show(page: Page) {
     const title = { home: '作战室', brief: '出动准备', report: '战后报告' }[page];
-    const rank = rankOf(merit);
     const content = page === 'report' && report ? afterAction(report, merit)
-      : page === 'brief' ? briefing(rank) : home(rank);
+      : page === 'brief' ? briefing(rank, highRisk) : home(rank, highRisk);
     root.className = `sb-room sb-${page}`;
     root.setAttribute('aria-label', title);
     root.innerHTML = `<div class="sb-wrap">
@@ -196,6 +224,13 @@ export function room(host: HTMLElement, merit: number, launch: (kit: Loadout) =>
     if (event.repeat && (event.key === 'Enter' || event.code === 'Space')) event.preventDefault();
     if (event.key === 'Escape' && root.classList.contains('sb-brief')) show('home');
   });
+  root.addEventListener('change', event => {
+    const choice = event.target;
+    if (!(choice instanceof HTMLInputElement) || choice.name !== 'sb-op' || !choice.checked) return;
+    highRisk = rank > 0 && choice.value === 'high-risk';
+    const intro = root.querySelector('.sb-intro');
+    if (intro) intro.innerHTML = (highRisk ? exercise : standard).intro;
+  });
   root.addEventListener('click', event => {
     event.stopPropagation();
     if (event.detail > 1 || !(event.target instanceof Element) || root.parentElement !== host) return;
@@ -206,7 +241,7 @@ export function room(host: HTMLElement, merit: number, launch: (kit: Loadout) =>
       case 'launch-op': {
         const medical = root.querySelector('input[value="medical"]:checked');
         host.replaceChildren();
-        launch(medical ? 'medical' : 'ammo');
+        launch(medical ? 'medical' : 'ammo', highRisk);
         break;
       }
     }

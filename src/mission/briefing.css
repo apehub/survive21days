@@ -164,8 +164,22 @@
   margin: 0 .1em 0 .025em;
   text-shadow: 0 0 42px #ffba5a26;
 }
-.sb-home .sb-order { margin-top: clamp(26px, 5.2vh, 76px); border-top: var(--line); padding-top: var(--large) }
-.sb-home h2, .sb-brief h1 { display: flex; align-items: center; gap: 18px; font-size: 2.1em; letter-spacing: .12em; line-height: 1.35 }
+.sb-home .sb-order { margin-top: clamp(22px, 4.5vh, 64px) }
+.sb-home .sb-missions { display: grid; grid-template-columns: 1fr 1.06fr; border-bottom: var(--line) }
+.sb-home .sb-missions label { cursor: pointer; position: relative; padding: .85em .65em; background: #071b206b; border-top: var(--line) }
+.sb-home .sb-missions label + label { border-left: var(--line) }
+.sb-home .sb-missions input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0 }
+.sb-home .sb-missions label > span { color: #c4d9d4; font-size: 1.46em; font-weight: 700; display: flex; align-items: center; gap: .52em; line-height: 1.2; letter-spacing: .08em }
+.sb-home .sb-missions b { color: var(--soft); font: 700 .68em/1 var(--mono); letter-spacing: .035em }
+.sb-home .sb-missions small { display: block; color: var(--soft); margin-top: 5px; font-size: max(12px, .83em); letter-spacing: .02em }
+.sb-home .sb-missions label:has(:checked) { background: linear-gradient(#ffbf651a, #ffbf6508); border-color: var(--amber); box-shadow: inset 0 2px var(--amber) }
+.sb-home .sb-missions label:hover:has(:enabled) { background-color: #ffcb830d }
+.sb-home .sb-missions input:checked + span { color: var(--paper) }
+.sb-home .sb-missions input:checked + span b { color: var(--amber) }
+.sb-home .sb-missions label:has(:focus-visible) { outline: 2px solid white; outline-offset: 2px; z-index: 1 }
+.sb-home .sb-missions input:disabled { cursor: not-allowed }
+.sb-home .sb-missions input:disabled + span { opacity: .72 }
+.sb-brief h1 { display: flex; align-items: center; gap: 18px; font-size: 2.1em; letter-spacing: .12em; line-height: 1.35 }
 .sb-room .sb-op {
   display: inline-block;
   font: bold .52em/1 var(--mono);
@@ -223,8 +237,14 @@
   background: linear-gradient(180deg, #04151bf5, transparent 29%, #071e23ac 77%, #04151bf2),
               linear-gradient(90deg, #05191e, #0a2529f8 36%, #09262aee 45%, #0a23297a 55%, transparent 80%, #081a2233);
 }
+.sb-brief { --body: clamp(14px, min(1.14vw, 1.95vh), 18px); --large: clamp(20px, 3.4vh, 44px) }
 .sb-room.sb-brief .sb-layout { grid-template-columns: minmax(400px, 43%) minmax(0, 1fr); column-gap: clamp(32px, 4.4vw, 108px) }
 .sb-brief .sb-content { display: grid; gap: var(--large) }
+/* The scene renderer mounts a layer here once the briefing is visible. */
+.sb-room .sb-monitor.sb-stage { isolation: isolate; min-height: max(155px, 33vh) }
+.sb-room .sb-stage > :is(img,canvas) { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; pointer-events: none }
+.sb-room .sb-stage::before, .sb-room .sb-stage::after { z-index: 1; pointer-events: none }
+.sb-room .sb-stage .sb-live { z-index: 2; top: 12px; left: 12px; padding: .32em .65em; color: #f0faf1; background: #061c21dc; border-left: 2px solid var(--mint) }
 .sb-brief .sb-orders h2 { margin: var(--gap) 0 6px }
 .sb-room .sb-label { color: var(--mint); font-size: 1.02em; font-weight: 700; letter-spacing: .14em; display: flex; align-items: center; gap: 14px }
 .sb-room .sb-label::after { content: ''; flex: 1; border-top: var(--line) }
@@ -334,9 +354,8 @@
   .sb-room .sb-monitor { order: -1; flex: 1 0 clamp(128px, 24vh, 320px) }
   .sb-home .sb-monitor { flex-basis: clamp(142px, 28vh, 355px) }
   .sb-home h1 { font-size: clamp(48px, 11vw, 72px); margin-top: 5px }
-  .sb-home .sb-order { margin: 0; padding-top: 14px }
+  .sb-home .sb-order { margin: 0 }
   .sb-home .sb-order p { margin-top: 7px }
-  .sb-home h2 { font-size: 1.75em }
   .sb-room .sb-foot { padding: 12px 0; gap: 10px; flex-wrap: wrap }
   .sb-room .sb-ranks { display: none }
   .sb-room .sb-foot a { margin-left: auto }
@@ -366,7 +385,10 @@
 @media (max-width: 380px) {
   .sb-room { --pad: 12px; --body: 13px }
   .sb-room .sb-agent b, .sb-room .sb-kit svg { display: none }
-  .sb-room .sb-agent { display: block }
+  .sb-room .sb-agent { display: block; max-width: 76px }
+  .sb-home .sb-missions label { padding-inline: 5px }
+  .sb-home .sb-missions label > span { font-size: 1.32em; gap: .35em }
+  .sb-home .sb-missions small { letter-spacing: 0 }
   .sb-room .sb-info { padding: .75em }
   .sb-room .sb-numbers dd { gap: 4px }
   .sb-brief .sb-keys { grid-template-columns: repeat(2, auto) }
