@@ -1,0 +1,78 @@
+{
+  "id": "props-a-v001",
+  "status": "review-only",
+  "date": "2026-12-23",
+  "source": "../../../tools/blender/mission_props.py",
+  "brief": "../../prompts/mission-props.md",
+  "blender": "5.2.1 LTS",
+  "forward": "+Z",
+  "up": "+Y",
+  "origin": [
+    0,
+    0,
+    0
+  ],
+  "folded": {
+    "panelLeaf.rotation.x": -0.52
+  },
+  "offline": {
+    "radioSignal.visible": false
+  },
+  "assets": {
+    "panel": {
+      "sizeXYZ": [
+        1.851,
+        1.3548,
+        1.207
+      ],
+      "floor": 0.0,
+      "colors": 16,
+      "triangles": 4592,
+      "nodes": [
+        "panel",
+        "panelLeaf"
+      ]
+    },
+    "radio": {
+      "sizeXYZ": [
+        1.7445,
+        2.249,
+        1.0538
+      ],
+      "floor": 0.0,
+      "colors": 14,
+      "triangles": 4780,
+      "nodes": [
+        "radio",
+        "radioSignal"
+      ]
+    },
+    "coil": {
+      "sizeXYZ": [
+        1.779,
+        1.37,
+        0.576
+      ],
+      "floor": 0.0,
+      "colors": 7,
+      "triangles": 3148,
+      "nodes": [
+        "coil"
+      ]
+    },
+    "mine": {
+      "sizeXYZ": [
+        1.0,
+        0.1665,
+        1.0
+      ],
+      "floor": 0.0,
+      "colors": 7,
+      "triangles": 1164,
+      "nodes": [
+        "mine"
+      ]
+    }
+  },
+  "bytes": 846172
+}
