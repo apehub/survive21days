@@ -177,7 +177,7 @@ const css=`
 const statuses:Record<string,string>={lost:'待救',field:'待撤',boarding:'候机',dead:'阵亡',safe:'已撤离'};
 function mission(s:Site,state:IntelState){
   if(s.id==='post')return state.active.has(s.id)?'失联小队 · 已联络':'失联小队';
-  if(s.id==='shop')return state.archive?'工程档案 · 已取得':'工程档案';
+  if(s.id==='shop')return state.archive?'工程档案 · 已取得':state.active.has(s.id)?'工程档案 · 到修车棚前按 E 搜索':'工程档案';
   return '';
 }
 

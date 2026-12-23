@@ -9,6 +9,19 @@ export const devices={fence:{label:'路障',cost:3},mine:{label:'感应雷',cost
 export const supply=point(3,.6), panel=point(1,-4),radio=point(5,-3),barricade=point(9,0);
 export const setup=[{...supply,label:'领取空投装备'},{...panel,label:'展开太阳能组件'},{...radio,label:'激活通信终端'},{...barricade,label:'布设桥头路障'}];
 export const flightTicks=HZ*12;
+// Rates and durations are in simulation ticks. Only the simulation can spend ammunition.
+export const weapons={
+  rifle:{name:'自动步枪',damage:37,range:15,interval:6,noise:18,targets:1},
+  focus:{name:'精准点射',damage:74,range:18,interval:18,noise:22,targets:2},
+  escort:{name:'护卫卡宾枪',damage:37,range:11,interval:16,noise:14,targets:1},
+  melee:{name:'近战横扫',damage:50,range:2.55,interval:13,noise:0,targets:Infinity}
+} as const;
+export const specialties:Record<Role,{hp:number;capacity:number;ammo:number;skill:string}>={
+  civilian:{hp:70,capacity:2,ammo:0,skill:'采运 2 木'},worker:{hp:85,capacity:4,ammo:0,skill:'施工 · 采运 4 木'},
+  medic:{hp:75,capacity:0,ammo:0,skill:'6 米内每秒治疗 6 点'},guard:{hp:105,capacity:0,ammo:90,skill:'卡宾枪 · 11 米'}
+};
+// At the garage door, away from the call point and the landing circle.
+export const archiveBox=point(46,26);
 const actor=(p:Point,hp:number)=>({...point(p.x,p.z),hp,max:hp,yaw:0,walking:false,action:'idle' as Action,cool:0,hit:0,route:[] as Point[],goal:'',stuck:0});
 export type Actor=ReturnType<typeof actor>;
 export type Person=Actor & Ledger & {role:Role;site:string;order:Order;dest?:Point;log:number;work:number;ammo:number;stock:string};
@@ -53,6 +66,13 @@ function go(a:Actor,p:Point,speed:number,reach=.25) {
 }
 export class Operation {
   tick=0;phase=0;kills=0;stock=5;archive=false;reload=0;mag=24;ammo=72;meds=2;
+  fireMode:'rifle'|'focus'='rifle';
+  get canSearch(){return !this.archive&&this.active.has('shop')&&dist(this.hero,archiveBox)<=2;}
+  switchMode(){
+    if(this.report||!this.phase)return false;
+    this.fireMode=this.fireMode==='rifle'?'focus':'rifle';
+    const w=weapons[this.fireMode];this.say(`${w.name} · 伤害 ${w.damage} · ${w.range} 米 · ${w.targets===2?'可贯穿两名目标':'持续压制'}`);return true;
+  }
   hero=actor(sites[0],120);seen=new Set<string>();active=new Set<string>();
   people:Person[]=[];enemies:Enemy[]=[];forts:Fort[]=[];effects:Trace[]=[];
   trees=woods.map(p=>({...p,wood:12}));
@@ -64,7 +84,7 @@ export class Operation {
     this.ammo+=Math.min(5,Math.max(0,Math.floor(rank)))*12;
     if(loadout==='ammo')this.ammo+=36;else this.meds+=2;
     for(const s of sites){
-      s.roster.forEach(([name,role],i)=>this.people.push({...actor(vacant(s,1.8,i*1.33),role==='guard'?105:70),role,name,site:s.id,status:'lost',order:'follow',work:0,log:0,ammo:role==='guard'?90:0,stock:s.id}));
+      s.roster.forEach(([name,role],i)=>this.people.push({...actor(vacant(s,1.8,i*1.33),specialties[role].hp),role,name,site:s.id,status:'lost',order:'follow',work:0,log:0,ammo:specialties[role].ammo,stock:s.id}));
       for(let i=0;i<s.danger;i++)this.spawn(s,4+this.rand()*5,s.danger>=4&&i%3===1);
     }
     this.explore();
@@ -89,6 +109,7 @@ export class Operation {
   }
   get prompt(){
     if(!this.ready)return setup[this.phase].label;
+    if(this.canSearch)return '搜索检修箱 · 回收档案';
     const s=this.site;
     if(dist(this.hero,s)<4&&!this.active.has(s.id))return '接应人员 · '+s.name;
     return this.canFly?'呼叫运输机':'';
@@ -101,12 +122,16 @@ export class Operation {
       if(this.ready){this.active.add('base');this.forts.push({...barricade,type:'fence',hp:170,ready:true,cost:0,builder:'',cool:0});}
       this.say(this.ready?'通信建立 · 向东过桥，前往林场接应小满':`已完成：${task.label}`);return true;
     }
+    if(this.canSearch){
+      this.archive=true;
+      this.say('已收好工程档案 · 夜班全员在岗，分守各处岔路。');return true;
+    }
     const s=this.site;
     if(this.active.has(s.id)||dist(s,this.hero)>=4)return this.say('靠近站点信号点按 E 接应；已开通的站点按 X 调度运输机');
     this.active.add(s.id);
     for(const p of this.people)if(p.site===s.id&&p.status==='lost')p.status='field';
     this.ammo+=s.id==='post'?96:36;this.meds+=s.id==='clinic'?4:1;
-    if(s.id==='shop'){this.archive=true;this.stock+=6;}
+    if(s.id==='shop')this.stock+=6;
     this.say(s.story);
     const pending=sites.filter(a=>!this.active.has(a.id));this.target=pending.length?nearest(pending,this.hero).id:s.id;
     return true;
@@ -173,7 +198,7 @@ export class Operation {
       }return;
     }
     if(p.order==='harvest'){
-      const size=p.role==='worker'?4:2;
+      const size=specialties[p.role].capacity;
       const available=this.trees.filter(t=>t.wood>0&&this.seen.has(key(t)));
       if(p.log>=size||(!available.length&&p.log)){
         p.action='carry';const site=nearest(sites.filter(s=>this.active.has(s.id)),p);
@@ -201,19 +226,25 @@ export class Operation {
   private hit(a:Actor,damage:number){a.hit=5;a.hp=Math.max(0,a.hp-damage);}
   private trace(a:Point,end:Point,type:Trace['type']){this.effects.push({...point(a.x,a.z),end:point(end.x,end.z),age:0,type});}
   private fire(a:Actor,melee:boolean){
-    const limit=melee?2.55:15, dx=Math.sin(a.yaw),dz=Math.cos(a.yaw);
-    let end=facing(a,limit), closest=limit, victim:Enemy|undefined;
+    const mode=melee?'melee':a===this.hero?this.fireMode:'escort';
+    const w=weapons[mode],dx=Math.sin(a.yaw),dz=Math.cos(a.yaw);
+    let end=facing(a,w.range);
+    const hits:{enemy:Enemy;depth:number}[]=[];
     for(const e of this.enemies){
-      const d=dist(a,e);if(e.hp<=0||d>limit)continue;
-      if(!melee&&d<22)e.alert=HZ*5;
+      if(e.hp<=0)continue;
+      const d=dist(a,e);
+      if(d<w.noise)e.alert=Math.max(e.alert,HZ*5);
+      if(d>w.range)continue;
       const f=(e.x-a.x)*dx+(e.z-a.z)*dz;
       if(f<0||!clearLine(a,e))continue;
-      if(melee){if(f>=d*.25)this.hit(e,50);}
-      else if(d<closest&&Math.abs((e.x-a.x)*dz-(e.z-a.z)*dx)<.66+d*.035){closest=d;victim=e;}
+      if(melee){if(f>=d*.25)this.hit(e,w.damage);}
+      else if(Math.abs((e.x-a.x)*dz-(e.z-a.z)*dx)<(mode==='focus'?.56:.66+d*.035))hits.push({enemy:e,depth:f});
     }
-    if(victim){this.hit(victim,37);end=victim;}
-    if(!victim&&!melee){for(let i=1;i<limit;i+=.25){const p=facing(a,i);if(!open(p.x,p.z)){end=p;break;}}}
-    this.trace(a,end,melee?'slash':'shot');a.action=melee?'melee':'shoot';a.cool=melee?13:6;
+    for(const {enemy} of hits.sort((u,v)=>u.depth-v.depth).slice(0,w.targets)){
+      this.hit(enemy,w.damage);end=enemy;
+    }
+    if(!hits.length&&!melee){for(let i=.25;i<w.range;i+=.25){const p=facing(a,i);if(!open(p.x,p.z)){end=p;break;}}}
+    this.trace(a,end,melee?'slash':'shot');a.action=melee?'melee':'shoot';a.cool=w.interval;
   }
   private control(input:Input){
     const h=this.hero;stepActor(h);
@@ -234,8 +265,8 @@ export class Operation {
         const hurt=[this.hero,...this.people.filter(p=>present(p)&&!this.aboard(p))].find(a=>a.hp>0&&a.hp<a.max&&dist(p,a)<6);
         if(hurt)hurt.hp=Math.min(hurt.max,hurt.hp+6);
       }
-      if(e&&p.role==='guard'&&dist(p,e)<11&&p.ammo&&clearLine(p,e)){
-        face(p,e);if(!p.cool){this.fire(p,false);p.cool=16;p.ammo--;}
+      if(e&&p.role==='guard'&&dist(p,e)<weapons.escort.range&&p.ammo&&clearLine(p,e)){
+        face(p,e);if(!p.cool){this.fire(p,false);p.ammo--;}
       }else if(e&&dist(p,e)<1.9){
         face(p,e);if(!p.cool){this.fire(p,true);p.cool=25;}
       }else if(e&&dist(p,e)<5&&(p.order==='harvest'||p.order==='build')){

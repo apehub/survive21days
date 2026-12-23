@@ -22,6 +22,11 @@ export async function createFlight(scene:THREE.Scene, soft:THREE.Texture) {
   const chute = node('canopy'), shoulder = chute.position.y;
   const crate = node('crate'), cargoChute = node('cargoCanopy');
 
+  // A separate copy for the optional garage search; never move the live supply drop.
+  const searchCase=crate.clone();
+  searchCase.getObjectByName('cargoCanopy')!.removeFromParent();
+  searchCase.scale.setScalar(.74);
+
   // Keep the two contact shadows on the ground. Reuse the field's radial map.
   const plane = new THREE.PlaneGeometry(1, 1);
   function shadow(width:number, depth:number) {
@@ -89,5 +94,5 @@ export async function createFlight(scene:THREE.Scene, soft:THREE.Texture) {
     pad.position.set(x, .035, z);
     pad.material.opacity = .55/(1+height*.41);
   }
-  return { draw };
+  return { draw, searchCase };
 }

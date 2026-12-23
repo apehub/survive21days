@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Operation,flightTicks,setup} from '../src/mission/operation';
+import {Operation,flightTicks,setup,archiveBox,weapons} from '../src/mission/operation';
 import {dist,point,sites,pathTo,nearest,clearLine,type Point} from '../src/mission/level';
 import {DAY,HZ,LIMIT} from '../src/mission/outcome';
 
@@ -51,10 +51,25 @@ test('未接应者也计入21天最终移交；登机尚未离场不计入',()=>
   const g=start();walk(g,sites[1]);g.interact();assert.ok(g.call(['林小满']));
   g.tick=LIMIT-1;g.step();assert.equal(g.report?.reason,'handover');assert.equal(g.report?.remaining.length,24);
 });
+test('精确点射可穿过两个目标，单发只扣一弹并遵守间隔；未领装备不能切换',()=>{
+  const g=new Operation();assert.equal(g.switchMode(),false);assert.ok(g.interact());
+  assert.ok(g.switchMode());assert.equal(g.fireMode,'focus');
+  g.enemies=g.enemies.slice(0,3);g.enemies.forEach((e,i)=>Object.assign(e,point(4+i*2,0)));
+  const aim=point(12,0);g.step({shoot:true,aim});assert.equal(g.kills,2);assert.equal(g.mag,23);
+  for(let i=1;i<weapons.focus.interval;i++)g.step({shoot:true,aim});
+  assert.equal(g.mag,23);g.step({shoot:true,aim});assert.equal(g.mag,22);assert.equal(g.kills,3);
+  g.reloadGun();for(let i=0;i<HZ;i++)g.step();assert.equal(g.mag,24);assert.equal(g.ammo,106);
+});
 test('只用行动输入走遍八个区域，收回档案并把全部人员送离，不必守满21天',()=>{
   const g=start();
   for(const i of [1,2,3,4,5,6,7]){
     const site=sites[i];walk(g,site);assert.ok(g.interact());
+    if(site.id==='shop'){
+      assert.equal(g.archive,false);assert.equal(g.interact(),false);
+      walk(g,archiveBox);assert.equal(g.canSearch,true);assert.ok(g.interact());
+      assert.equal(g.archive,true);assert.equal(g.interact(),false);assert.equal(g.stock,11);
+      walk(g,site);
+    }
     while(g.eligible().length&&!g.report){
       assert.ok(g.call(g.eligible().slice(0,4).map(p=>p.name)));
       for(let i=0;i<flightTicks&&!g.report;i++)defend(g);

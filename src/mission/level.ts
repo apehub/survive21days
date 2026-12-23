@@ -10,7 +10,7 @@ export const sites: Site[] = [
   {id:'yard', name:'盐湾林场',x:32,z:0,danger:2,story:'小满：夜班没来交接。老许去了东边的河湾村。',roster:[['林小满','worker'],['邵叔','civilian'],['任清','worker']]},
   {id:'village', name:'河湾村',x:53,z:2,danger:3,story:'老许：地上有我们班的粉笔箭头。怎么都指向泵站？',roster:[['许长顺','worker'],['方婶','civilian'],['小何','civilian'],['梁冬','civilian']]},
   {id:'clinic', name:'乡镇诊所',x:47,z:-26,danger:3,story:'沈岚：夜班的人把伤员送来，又转回镇里找人了。',roster:[['沈岚','medic'],['俞平','medic'],['张伯','civilian']]},
-  {id:'shop', name:'汽修厂',x:49,z:28,danger:4,story:'检修档案：第一天，夜班全员在岗，分守各处岔路。',roster:[['杜斌','worker'],['钱鑫','worker'],['赵兰','civilian']]},
+  {id:'shop', name:'汽修厂',x:49,z:28,danger:4,story:'杜斌：修车棚前有个橙箱，值班档案就放在里面。',roster:[['杜斌','worker'],['钱鑫','worker'],['赵兰','civilian']]},
   {id:'post', name:'公路检查站',x:78,z:25,danger:6,story:'护卫队：中继站还有微弱呼叫。我们能掩护你。',roster:[['周远','guard'],['陈枫','guard'],['穆青','guard']]},
   {id:'town', name:'盐湾镇中心',x:78,z:-1,danger:7,story:'居民：是陶姐让我们看着那盏灯走。她还在北边等人。',roster:[['梁安','civilian'],['朱绮','medic'],['邱阳','civilian'],['孙秀','civilian'],['陈遥','civilian']]},
   {id:'relay', name:'北侧中继站',x:88,z:-32,danger:8,story:'陶姨：最后一个班，还差人守。  /  行动员：这班岗，我来接。',roster:[['陶桂兰','worker'],['简宁','guard'],['章玉','civilian']]}
