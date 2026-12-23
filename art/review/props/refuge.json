@@ -1,0 +1,24 @@
+{
+  "id": "REFUGE-A",
+  "date": "2026-12-23",
+  "authoring": "local Blender 5.2.1 LTS",
+  "reviewOnly": true,
+  "source": "tools/blender/mission_refuge.py",
+  "brief": "art/prompts/mission-props.md",
+  "sizeXYZ": [
+    4.7,
+    2.09,
+    4.641
+  ],
+  "origin": "depot footing",
+  "facing": "+Z",
+  "gateZ": 5.4,
+  "travelX": 1.04,
+  "nodes": [
+    "refuge",
+    "slideL",
+    "slideR"
+  ],
+  "bytes": 549280,
+  "triangles": 8436
+}
