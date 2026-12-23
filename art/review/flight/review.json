@@ -1,0 +1,52 @@
+{
+  "id": "flight-a-v001",
+  "status": "review-only",
+  "date": "2026-12-23",
+  "blender": "5.2.1 LTS",
+  "source": "../../../tools/blender/mission_flight.py",
+  "brief": "../../prompts/mission-flight.md",
+  "forward": "+Z",
+  "assets": {
+    "transport": {
+      "sizeXYZ": [
+        9.122,
+        3.72,
+        10.896
+      ],
+      "floor": -0.0,
+      "triangles": 8932,
+      "nodes": [
+        "hatch",
+        "mainRotor",
+        "tailRotor",
+        "transport"
+      ]
+    },
+    "canopy": {
+      "sizeXYZ": [
+        3.6367,
+        4.0946,
+        3.6367
+      ],
+      "floor": 1.1087,
+      "triangles": 2656,
+      "nodes": [
+        "canopy"
+      ]
+    },
+    "crate": {
+      "sizeXYZ": [
+        2.0659,
+        3.2315,
+        2.0659
+      ],
+      "floor": 0.0,
+      "triangles": 4396,
+      "nodes": [
+        "cargoCanopy",
+        "crate"
+      ]
+    }
+  },
+  "bytes": 850596
+}
