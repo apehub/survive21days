@@ -4,6 +4,8 @@
 
 ## 首图试玩 · 留盏灯
 
+**迭代前回看：[产品方向评审与定期回顾卡](docs/product-review.md)**。保留 2026-12-23 首评、全救和五人四座反例、玩家观察标准。首评之后的林场—诊所两班对照及下一轮候选方案见[迭代记录](docs/saltbay-iteration.md)。
+
 **换电脑继续开发：先看[盐湾重构交接](docs/saltbay-handoff.md)**，包含恢复命令、已完成范围、未完成工单和下一次验证入口。首轮反馈与后续开发以[《留盏灯》体验复盘](docs/saltbay-rescue.md)和[设计推演与迭代记录](docs/saltbay-iteration.md)为依据。当前是第一轮救援交互迭代，不是七站差异化或可玩性验收完成版。
 
 使用支持 WebGL 2 的桌面浏览器和键鼠。运行 `npm ci`、`npm run dev` 后打开终端所列地址；也可以 `npm run build` 后双击 `dist/index.html` 离线试玩。默认进入作战室，不需要登录或联网。
