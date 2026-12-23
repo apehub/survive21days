@@ -10,7 +10,7 @@ const write=(id:string,value:string)=>{const el=get(id);if(el.textContent!==valu
 const fmt=(n:number)=>`${two(Math.floor(n/60))}:${two(n%60)}`;
 const job=(p:Person)=>p.status==='boarding'?'候机':({build:'施工',harvest:p.log?'背运 '+p.log:'采集',follow:'跟随',move:'移动',hold:'守备'}[p.order]);
 const button=(id:string,title:string,k='')=>`<button data-op="${id}" id="op-${id}">${title}${k?` <kbd>${k}</kbd>`:''}</button>`;
-const isDevice=(id:string):id is Device=>id==='mine'||id==='coil'||id==='fence';
+const isDevice=(id:string):id is Device=>Object.hasOwn(devices,id);
 export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:number},flush:()=>void,audio:{readonly enabled:boolean;toggle():boolean}){
   const root=get('watch'),modal=get('hangar');root.hidden=false;
   const selected=new Set<string>();let plan:Device|undefined,paused=false,tactical=false,speed=1,windowName='';
@@ -60,7 +60,7 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
   }
   function roster(){
     const group=g.team.filter(p=>p.status==='field');
-    const html=`<h3>战术指挥　<span class="amber">${selected.size} / ${group.length}</span></h3><div class="mi-flex">${button('all','全选')}${button('follow','跟随')}${button('hold','守备')}${button('harvest','采木')}</div><p>左键点选或框选，右键空地移动，右键树木采运。按 Tab 返回行动。</p><div class="mi-flex">${(Object.keys(devices) as Device[]).map(id=>`<button data-op="${id}" class="${plan===id?'active':''}">${devices[id].label} ${devices[id].cost}木</button>`).join('')}</div><p>${plan?'左键在附近选址 · 右键取消':'选择工人后可安排施工'}</p>${group.map(p=>`<button class="unitrow ${selected.has(p.name)?'active':''}" data-name="${p.name}"><span>${p.name} <span class="rank">${roleName[p.role]}</span></span><span>${job(p)} · ${p.hp}/${p.max}</span><small>${specialties[p.role].skill}${p.role==='guard'?` · 余弹 ${p.ammo}`:''}</small></button>`).join('')||'<p>过桥找到林场求救点，按 E 救援后即可指挥。</p>'}`;
+    const html=`<h3>战术指挥　<span class="amber">${selected.size} / ${group.length}</span></h3><div class="mi-flex">${button('all','全选')}${button('follow','跟随')}${button('hold','守备')}${button('harvest','采木')}</div><p>左键点选或框选，右键空地移动，右键树木采运。按 Tab 返回行动。</p><div class="mi-flex">${(Object.keys(devices) as Device[]).map(id=>`<button data-op="${id}" title="${devices[id].description}" aria-pressed="${plan===id}" class="${plan===id?'active':''}">${devices[id].label} ${devices[id].cost}木</button>`).join('')}</div><p>${plan?`${devices[plan].description}<br>左键在 12 米内选址 · 右键取消`:`库存 ${g.stock} 木 · 选工人后可安排施工`}</p>${group.map(p=>`<button class="unitrow ${selected.has(p.name)?'active':''}" data-name="${p.name}"><span>${p.name} <span class="rank">${roleName[p.role]}</span></span><span>${job(p)} · ${p.hp}/${p.max}</span><small>${specialties[p.role].skill}${p.role==='guard'?` · 余弹 ${p.ammo}`:''}</small></button>`).join('')||'<p>过桥找到林场求救点，按 E 救援后即可指挥。</p>'}`;
     if(html!==lastRoster){squad.innerHTML=html;lastRoster=html;}
   }
   function select(names:string[],append=false){
@@ -162,6 +162,13 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
     }
     for(const p of g.team)if(p.status==='field'||(p.status==='boarding'&&!g.aboard(p)))label(p,2.25,tactical?`${p.name} · ${job(p)}`:p.name,'green');
     for(const e of g.enemies)if(dist(e,g.hero)<=14)label(e,2.05,'','',e.hp/e.max);
+    for(const f of g.forts){
+      if(dist(f,g.hero)>14)continue;
+      const kind=devices[f.type].label;
+      if(!f.ready)label(f,.75,`${kind} · 施工中`,'gold');
+      else if(f.type==='pit'&&f.cool>0)label(f,1.35,`燃烧 ${Math.ceil(f.cool/HZ)} 秒`,'gold');
+      else if(tactical)label(f,1,`${kind} · 已启用`);
+    }
     if(tactical)for(const t of g.trees)if(t.wood&&g.seen.has(key(t)))label(t,3.5,`${t.wood} 木`);
     while(labels.children.length>used)labels.lastElementChild!.remove();
   }

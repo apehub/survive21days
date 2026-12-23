@@ -6,6 +6,7 @@ import {loadCast} from './cast';
 import {createFlight} from './flight';
 import {createTerrain} from './terrain';
 import {orders} from './orders';
+import {firePit} from './embers';
 import {dist,key,landing,point,type Point,sites} from './level';
 import {Operation,archiveBox,flightTicks,panel,radio,type Actor,type Fort,type Trace} from './operation';
 import {HZ} from './outcome';
@@ -26,7 +27,7 @@ export async function world(host:HTMLElement){
   const cast=await loadCast(kit,soft),terrain=createTerrain(scene,kit,soft);
   setAt(flight.searchCase,archiveBox);scene.add(flight.searchCase);
   const canvas=renderer.domElement;
-  const showOrders=await orders(cast('hero').root,soft);
+  const showOrders=await orders(cast('hero').root,soft),pit=firePit(kit,soft);
   function briefing(stage:HTMLElement,now:number){
     showOrders(renderer,stage,now,canvas.parentElement!==stage);
   }
@@ -153,15 +154,21 @@ export async function world(host:HTMLElement){
     power.getObjectByName('panelLeaf')!.rotation.x=g.phase>=2?0:-.52;
     comm.getObjectByName('radioSignal')!.visible=g.phase>=3;
     badges.forEach((o,i)=>o.visible=!room&&g.active.has(sites[i].id));
-    for(const [item,o] of forts)if(!g.forts.includes(item)){scene.remove(o);forts.delete(item);}
+    for(const [item,o] of forts)if(!g.forts.includes(item)){
+      scene.remove(o);forts.delete(item);
+      // Instance buffers are per pit; the source geometry and materials stay shared.
+      if(item.type==='pit')pit.release(o);
+    }
     for(const b of g.forts){
       let o=forts.get(b);
       if(!o){
         if(b.type==='fence'){o=kit.barrier.clone();o.rotation.y=Math.PI/2;scene.add(o);}
+        else if(b.type==='pit'){o=pit.create();scene.add(o);}
         else o=props(b.type);
         setAt(o,b);forts.set(b,o);
       }
-      o.scale.y=b.ready?1:.35;
+      if(b.type==='pit')pit.draw(o,b,time);
+      else o.scale.y=b.ready?1:.35;
     }
     goal.visible=!room&&!air;setAt(goal,g.destination,.09);goal.scale.setScalar(1+.08*Math.sin(time*3));
     reticle.visible=!!cursor&&!room&&!air;if(cursor)setAt(reticle,cursor,.095);

@@ -4,8 +4,14 @@ import {clock,DAY,finish,HZ,type Ledger} from './outcome';
 export type Action='idle'|'shoot'|'melee'|'chop'|'carry';
 export type Input={dx?:number;dz?:number;aim?:Point;shoot?:boolean;melee?:boolean;sprint?:boolean};
 export type Order='follow'|'hold'|'move'|'harvest'|'build';
-export type Device='fence'|'mine'|'coil';
-export const devices={fence:{label:'路障',cost:3},mine:{label:'感应雷',cost:2},coil:{label:'电网',cost:4}};
+export const devices={
+  fence:{label:'路障',cost:3,description:'吸引并阻挡近处的感染者'},
+  mine:{label:'感应雷',cost:2,description:'触发一次，爆破周围 4 米'},
+  coil:{label:'电网',cost:4,description:'反复放电，每次消耗耐久'},
+  pit:{label:'火坑',cost:3,description:'触发后持续燃烧 6 秒，覆盖 3 米'}
+} as const;
+export type Device=keyof typeof devices;
+export const fireTicks=HZ*6, fireRadius=3;
 export const supply=point(3,.6), panel=point(1,-4),radio=point(5,-3),barricade=point(9,0);
 export const setup=[{...supply,label:'领取空投装备'},{...panel,label:'展开太阳能组件'},{...radio,label:'激活通信终端'},{...barricade,label:'布设桥头路障'}];
 export const flightTicks=HZ*12;
@@ -292,8 +298,20 @@ export class Operation {
   private hostile(){
     const targets=[this.hero,...this.team.filter(p=>present(p)&&!this.aboard(p))];
     for(const f of this.forts){
-      if(f.cool)f.cool--;
-      if(!f.ready||f.hp<=0||f.type==='fence'||f.cool)continue;
+      if(!f.ready||f.hp<=0||f.type==='fence')continue;
+      if(f.type==='pit'){
+        // Burn once on contact, including late arrivals. The field clock owns expiry.
+        if(!f.cool){
+          if(!this.enemies.some(e=>e.hp>0&&dist(e,f)<1.75&&clearLine(f,e)))continue;
+          f.cool=fireTicks;this.trace(f,f,'burst');
+        }
+        if(f.cool%(HZ/2)===0)for(const e of this.enemies){
+          if(e.hp>0&&dist(e,f)<fireRadius&&clearLine(f,e))this.hit(e,15);
+        }
+        if(!--f.cool)f.hp=0;
+        continue;
+      }
+      if(f.cool&&--f.cool)continue;
       if(!this.enemies.some(e=>e.hp>0&&dist(e,f)<2))continue;
       for(const e of this.enemies)if(dist(e,f)<(f.type==='mine'?4:2.5))this.hit(e,f.type==='mine'?120:24);
       if(f.type==='mine')f.hp=0;else{f.cool=HZ;f.hp-=5;}

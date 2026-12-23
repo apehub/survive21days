@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Operation,flightTicks,setup,archiveBox,weapons} from '../src/mission/operation';
+import {Operation,flightTicks,fireTicks,setup,archiveBox,weapons} from '../src/mission/operation';
 import {dist,point,sites,pathTo,nearest,clearLine,type Point} from '../src/mission/level';
 import {DAY,HZ,LIMIT} from '../src/mission/outcome';
 
@@ -47,6 +47,29 @@ test('从装备箱至林场，近身接应、自动伐木、背负交付、施�
   assert.equal(g.call([p.name,p.name]),false);assert.ok(g.call([p.name]));assert.ok(!g.call([p.name]));
   for(let i=0;i<flightTicks-1;i++)defend(g);
   assert.equal(p.status,'boarding');defend(g);assert.equal(p.status,'safe');assert.equal(g.people[1].status,'field');
+});
+test('火坑由工人落成，触发后烧伤后续进入者，六秒熄灭；取消仅退还一次',()=>{
+  const g=start();walk(g,sites[1]);assert.ok(g.interact());
+  const worker=g.people[0],names=[worker.name],p=point(36,0);
+  const [first,late,far]=g.enemies,priorKills=g.kills;g.enemies=[];
+  assert.ok(g.build('pit',p,names));assert.equal(g.stock,2);
+  assert.ok(g.order(names,'hold'));assert.ok(g.order(names,'hold'));assert.equal(g.stock,5);
+  assert.ok(g.build('pit',p,names));const trap=g.forts.at(-1)!;
+  assert.equal(trap.ready,false);assert.equal(trap.cool,0);
+  for(let i=0;i<6*HZ&&!trap.ready;i++)g.step();
+  assert.equal(trap.ready,true);assert.equal(trap.cool,0);assert.equal(g.stock,2);
+  // Isolate the damage field from allied melee: no moving targets within striking distance.
+  g.order(g.people.slice(0,3).map(a=>a.name),'hold');
+  for(const person of g.people.slice(0,3))Object.assign(person,point(27,0));
+  Object.assign(g.hero,point(27,0));
+  Object.assign(first,p);Object.assign(late,point(40,0));Object.assign(far,point(41,0));
+  g.enemies=[first,late,far];g.step();assert.equal(first.hp,first.max-15);
+  assert.equal(trap.cool,fireTicks-1);assert.equal(late.hp,late.max);
+  Object.assign(late,point(38,0));for(let i=0;i<HZ/2;i++)g.step();
+  assert.equal(late.hp,late.max-15);assert.equal(first.hp,first.max-30);
+  for(let i=HZ/2+1;i<fireTicks-1;i++)g.step();
+  assert.ok(g.forts.includes(trap));g.step();assert.ok(!g.forts.includes(trap));
+  assert.equal(far.hp,far.max);assert.equal(g.kills,priorKills+2);
 });
 test('同种子同输入重放、暂停不推进、夜袭生成与主角死亡后规则冻结',()=>{
   const a=start(),b=start();const n=a.enemies.length;

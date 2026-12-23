@@ -75,9 +75,18 @@ function review(veteran){
       pointer('pointerup',0,innerWidth*.76,innerHeight*.5);
       check(!$('op-ammo').textContent.startsWith('24')&&!document.querySelector('#op-labels .hp'),'shoot');tap('KeyE');frame();sample('yard');
       tap('Tab');frame();click('op-all');click('op-harvest');frame();check($('op-squad').innerText.includes('采集'),'direct gathering orders');
-      click('op-follow');tap('Tab');frame();tap('KeyX');check($('hangar').querySelectorAll('input').length===3,'three survivors in manifest');
+      click('op-follow');$('op-squad').querySelector('[data-op="pit"]').click();frame();
+      check($('op-squad').textContent.includes('持续燃烧'),'pit placement instructions');
+      const x=innerWidth/2+innerHeight*.128,y=innerHeight*.544;
+      pointer('pointerdown',0,x,y);pointer('pointerup',0,x,y);frame();
+      check($('op-pack').textContent.includes('木材 2')&&$('op-labels').textContent.includes('火坑 · 施工中'),'pit materials reserved before construction');
+      sample('pit-plan');tap('Tab');frame(15);
+      tap('Tab');frame();check($('op-labels').textContent.includes('火坑 · 已启用'),'crew completed pit');sample('pit-ready');tap('Tab');frame();
+      tap('KeyX');check($('hangar').querySelectorAll('input').length===3,'three survivors in manifest');
       for(const input of $('hangar').querySelectorAll('input'))input.click();click('confirm-op');click('op-speed');click('op-speed');
-      frame(7);sample('lift');frame(9);check($('op-saved').textContent.startsWith('03'),'airlift departure credits three');
+      frame(4);check($('op-labels').textContent.includes('燃烧'),'pit ignited during boarding');sample('pit-burn');
+      frame(3);sample('lift');frame(9);check($('op-saved').textContent.startsWith('03'),'airlift departure credits three');
+      check(!$('op-labels').textContent.includes('燃烧'),'pit expired after damage window');
       const noon=$('op-sun').textContent;sample('afternoon');
       for(let i=0;i<60&&$('op-sun')&&!$('op-sun').textContent.includes('夜间');i++){
         if(parseInt($('op-hp').textContent)<75)tap('KeyF');
