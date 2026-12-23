@@ -117,6 +117,8 @@ export class Operation {
   get ready(){return this.phase===setup.length;}
   get canFly(){return this.ready&&this.active.has(this.pad.id)&&dist(this.hero,landing(this.pad))<=9;}
   eligible(s=this.pad){return this.people.filter(p=>p.status==='field'&&dist(p,landing(s))<=10);}
+  get canDispatch(){return !this.report&&!this.flight&&this.canFly&&this.eligible().length>0;}
+  atHatch(p:Person){return p.status==='boarding'&&!!this.flight&&dist(p,landing(this.flight.site))<=2;}
   say(text:string){this.message=text;this.messageUntil=this.tick+HZ*5;this.events.unshift(text);this.events.length=Math.min(this.events.length,8);return false;}
   private explore(){
     const k=key(this.hero);if(k===this.lastCell)return;this.lastCell=k;
@@ -132,7 +134,7 @@ export class Operation {
     if(this.canSearch)return '搜索检修箱 · 回收档案';
     const s=this.site;
     if(dist(this.hero,s)<4&&!this.active.has(s.id))return '接应人员 · '+s.name;
-    return this.canFly?'呼叫运输机':'';
+    return this.canDispatch?'呼叫运输机':'';
   }
   interact(){
     if(this.report)return false;
@@ -168,7 +170,7 @@ export class Operation {
     const f=this.flight;if(!f)return;
     f.elapsed++;
     if(f.elapsed===Math.floor(flightTicks*.7)){
-      for(const p of this.people)if(p.status==='boarding'&&dist(p,landing(f.site))>2){p.status='field';p.order='hold';}
+      for(const p of this.people)if(p.status==='boarding'&&!this.atHatch(p)){p.status='field';p.order='hold';}
     }
     if(f.elapsed>=flightTicks){
       let count=0;

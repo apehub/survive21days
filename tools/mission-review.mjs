@@ -79,6 +79,7 @@ function review(veteran,withUI){
       tap('KeyE');key('KeyW');frame(3);key('KeyW',true);tap('KeyE');key('KeyD');frame(4);key('KeyD',true);tap('KeyE');
       key('KeyD');key('KeyS');frame(4);key('KeyS',true);key('KeyD',true);tap('KeyE');frame();
       check($('op-task').textContent.includes('林场'),'all four field devices');sample('bridge');
+      check($('op-msg').textContent.includes('通信建立'),'new field order supersedes navigation toast');
       tap('KeyQ');frame();check($('op-mode').textContent.includes('精准点射'),'precision fire selector');tap('KeyQ');
       key('KeyD');frame(21);key('KeyD',true);
       for(let n=0;n<10;n++){
@@ -93,6 +94,8 @@ function review(veteran,withUI){
       const x=innerWidth/2+innerHeight*.128,y=innerHeight*.544;
       pointer('pointerdown',0,x,y);pointer('pointerup',0,x,y);frame();
       check($('op-pack').textContent.includes('木材 2')&&$('op-labels').textContent.includes('火坑 · 施工中'),'pit materials reserved before construction');
+      const tags=[...$('op-labels').querySelectorAll('.tag')].map(tag=>tag.getBoundingClientRect());
+      check($('op-labels').textContent.includes('林小满')&&tags.every((a,i)=>tags.slice(i+1).every(b=>a.top>=b.bottom||a.bottom<=b.top||a.left>=b.right||a.right<=b.left)),'crew and construction labels do not overlap');
       sample('pit-plan');tap('Tab');frame(15);
       tap('Tab');frame();check($('op-labels').textContent.includes('火坑 · 已启用'),'crew completed pit');sample('pit-ready');tap('Tab');frame();
       tap('KeyX');check($('hangar').querySelectorAll('input').length===3,'three survivors in manifest');
@@ -100,7 +103,10 @@ function review(veteran,withUI){
       if(withUI){sample('manifest');overlay('manifest','manifest');}
       click('confirm-op');click('op-speed');click('op-speed');
       frame(4);check($('op-labels').textContent.includes('燃烧'),'pit ignited during boarding');sample('pit-burn');
-      frame(3);sample('lift');frame(9);check($('op-saved').textContent.startsWith('03'),'airlift departure credits three');
+      frame(3);sample('lift');
+      check($('op-labels').textContent.includes('到位 3 / 3')&&$('op-saved').textContent.startsWith('00'),'grouped boarding progress before credit');
+      frame(9);check($('op-saved').textContent.startsWith('03'),'airlift departure credits three');
+      check($('op-prompt').hidden&&!$('op-lift').classList.contains('active'),'empty landing zone has no call prompt');
       check(!$('op-labels').textContent.includes('燃烧'),'pit expired after damage window');
       const noon=$('op-sun').textContent;sample('afternoon');
       for(let i=0;i<60&&$('op-sun')&&!$('op-sun').textContent.includes('夜间');i++){

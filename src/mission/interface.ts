@@ -14,8 +14,8 @@ const isDevice=(id:string):id is Device=>Object.hasOwn(devices,id);
 export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:number},flush:()=>void,audio:{readonly enabled:boolean;toggle():boolean}){
   const root=get('watch'),modal=get('hangar');root.hidden=false;
   const selected=new Set<string>();let plan:Device|undefined,paused=false,tactical=false,speed=1,windowName='';
-  let toast='',lastRoster='',until=0;
-  const notice=(s:string)=>{toast=s;until=performance.now()+2600;};
+  let toast='',lastRoster='',until=0,previousSignal='';
+  const notice=(s:string)=>{toast=s;until=performance.now()+2600;previousSignal=g.message;};
   root.innerHTML=`<div class="topline"><div class="strip"><div><small id="op-sun"></small><div class="code" id="op-day"></div></div><i class="pipe"></i><div><small>安全撤离</small><div class="code mint" id="op-saved"></div></div><i class="pipe compact-hide"></i><div class="compact-hide"><small>阵亡 / 待撤</small><div id="op-lost"></div></div></div>
     <div class="strip">${button('intel','情报','M')}${button('speed','1×')}${button('pause','暂停')}${button('audio','音效')}${button('help','?')}</div></div>
     <div class="objective pane" id="op-objective"><small id="op-sector"></small><strong id="op-task"></strong><em id="op-desc"></em></div>
@@ -116,11 +116,32 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
   function drag(a?:{x:number;y:number},b?:{x:number;y:number}){
     box.hidden=!a||!b||!tactical;if(a&&b)Object.assign(box.style,{left:Math.min(a.x,b.x)+'px',top:Math.min(a.y,b.y)+'px',width:Math.abs(a.x-b.x)+'px',height:Math.abs(a.y-b.y)+'px'});
   }
-  const labels=get('op-labels');let used=0;
+  const labels=get('op-labels');let used=0,sidebarLeft=Infinity;
+  // Reserve screen space in priority order. Measure text off-DOM, not by forcing
+  // a layout after every change. Never displace enemy bars used for aiming.
+  const pen=document.createElement('canvas').getContext('2d')!;
+  pen.font=`12px ${getComputedStyle(root).fontFamily}`;
+  const widths=new Map<string,number>();
+  const slots:{x:number;y:number;half:number;height:number}[]=[];
   function label(p:Point,h:number,str:string,style='',health?:number){
-    const {x,y}=screen(p,h);if(x<10||x>innerWidth-10||y<38||y>innerHeight-40)return;
+    const pos=screen(p,h);let x=Math.round(pos.x),y=Math.round(pos.y);
+    if(x<10||x>innerWidth-10||y<38||y>innerHeight-40)return;
+    if(health===undefined){
+      if(!widths.has(str))widths.set(str,Math.ceil(pen.measureText(str).width/2)+10);
+      const half=widths.get(str)!;
+      x=Math.min(innerWidth-half-5,Math.max(half+5,x));
+      if(x+half>sidebarLeft)return;
+      const bottom=y;
+      for(const slot of slots){
+        if(Math.abs(x-slot.x)<half+slot.half&&y>slot.y-slot.height-2&&y-26<slot.y+2)y=slot.y-slot.height-2;
+      }
+      if(y<42||bottom-y>90)return;
+      // Sorted bottom to top, so shifting a tag upwards never hits an earlier slot.
+      const idx=slots.findIndex(a=>a.y<y);
+      slots.splice(idx<0?slots.length:idx,0,{x,y,half,height:26});
+    }else slots.push({x,y,half:15,height:4});
     let item=labels.children[used++] as HTMLElement;if(!item){item=document.createElement('div');labels.append(item);}
-    item.style.left=Math.round(x)+'px';item.style.top=Math.round(y)+'px';item.className=health===undefined?'tag '+style:'hp';
+    item.style.left=x+'px';item.style.top=y+'px';item.className=health===undefined?'tag '+style:'hp';
     if(health!==undefined){if(!item.firstElementChild)item.innerHTML='<i></i>';(item.firstElementChild as HTMLElement).style.width=`${100*health}%`;}
     else if(item.textContent!==str||item.firstElementChild)item.textContent=str;
   }
@@ -134,15 +155,17 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
     write('op-mode',g.phase?`${weapons[g.fireMode].name} · Q`:'待领装备');
     write('op-ammo',g.reload?'装填中':`${two(g.mag)} / ${g.ammo}`);write('op-pack',`急救 ${g.meds}　木材 ${g.stock}${g.archive?'　档案 ✓':''}`);
     write('op-speed',speed+'×');write('op-pause',paused?'继续':'暂停');get('op-paused').hidden=!paused;
-    get('op-command').classList.toggle('active',tactical);get('op-lift').classList.toggle('active',g.canFly&&!!g.eligible().length);
+    const dispatch=g.canDispatch;
+    get('op-command').classList.toggle('active',tactical);get('op-lift').classList.toggle('active',dispatch);
     get('op-objective').classList.toggle('warn',t.day===21);
     write('op-sector',`${s.name}　/　${t.day===21?'强制撤离 '+fmt(t.remaining):g.highRisk?'OP–01H　断潮':'OP–01　留盏灯'}`);
     const target=sites.find(n=>n.id===g.target)!;
     const title=!g.ready?`${g.phase+1} / 4　${setup[g.phase].label}`:g.active.has(g.target)?`前往 ${target.name} 集结`:`接应 · ${target.name}`;
     write('op-task',flight?`${flight.site.name} · 空运 ${Math.ceil((flightTicks-flight.elapsed)/HZ)} 秒`:title+'　'+Math.round(dist(focus,g.hero))+' m');
-    write('op-desc',flight?'守住停机区，离场后计入人数':!g.ready?'金色标记附近按 E 交互':g.canFly&&g.eligible().length?'按 X 选人撤离，也可让队员跟随':'按 M 更换目标 · 在站点中心按 E');
+    write('op-desc',flight?'守住停机区，离场后计入人数':!g.ready?'金色标记附近按 E 交互':dispatch?'按 X 选人撤离，也可让队员跟随':'按 M 更换目标 · 在站点中心按 E');
     const prompt=g.ready?g.prompt:dist(focus,g.hero)<=3.5?g.prompt:'';
     get('op-prompt').hidden=!prompt||tactical||!!flight||paused;write('op-prompt',`[ E ]　${prompt}`);
+    if(previousSignal!==g.message)until=0;
     const msg=performance.now()<until?toast:g.messageUntil>g.tick?g.message:'';
     get('op-msg').hidden=!msg;write('op-msg',msg);
     write('op-keys',tactical?'战术暂停　/　左键框选 · 右键移动或采木 · Tab 继续':g.phase?'WASD 移动　·　Shift 跑　·　左键射击　·　右键近战　·　R 换弹　·　E 交互':'WASD 移动　·　鼠标瞄准　·　E 交互　·　空格暂停');
@@ -153,15 +176,20 @@ export function controls(g:Operation,screen:(p:Point,h?:number)=>{x:number;y:num
     dir.style.left=innerWidth/2+dx*ratio+'px';dir.style.top=innerHeight/2+dy*ratio+'px';
     write('op-dir',`${['→','↘','↓','↙','←','↖','↑','↗'][(Math.round(Math.atan2(dy,dx)*4/Math.PI)+8)%8]} ${g.ready?target.name:'目标'}`);
     squad.hidden=!tactical;if(tactical)roster();
-    used=0;
+    used=0;slots.length=0;sidebarLeft=tactical?squad.getBoundingClientRect().left:Infinity;
+    for(const e of g.enemies)if(dist(e,g.hero)<=14)label(e,2.05,'','',e.hp/e.max);
+    slots.sort((a,b)=>b.y-a.y);
+    if(flight){
+      const waiting=g.people.filter(p=>g.atHatch(p));
+      if(waiting.length)label(landing(flight.site),4.2,`${g.aboard(waiting[0])?'登机':'到位'} ${waiting.length} / ${flight.names.length}`,'green');
+    }
     if(!g.ready)label(focus,1.65,setup[g.phase].label,'gold');
     if(!g.archive&&g.active.has('shop')&&dist(g.hero,archiveBox)<=14)label(archiveBox,1.15,'支线 · 工程档案','gold');
     for(const s of sites)if(dist(s,g.hero)<14){
       if(!g.active.has(s.id)&&g.ready)label(s,2.95,`${s.name} · 求救 ${s.roster.length}`,'gold');
       else if(g.ready&&tactical)label(landing(s),.3,'H · '+s.name,'green');
     }
-    for(const p of g.team)if(p.status==='field'||(p.status==='boarding'&&!g.aboard(p)))label(p,2.25,tactical?`${p.name} · ${job(p)}`:p.name,'green');
-    for(const e of g.enemies)if(dist(e,g.hero)<=14)label(e,2.05,'','',e.hp/e.max);
+    for(const p of g.team)if(p.status==='field'||(p.status==='boarding'&&!g.atHatch(p)))label(p,2.25,tactical?`${p.name} · ${job(p)}`:p.name,'green');
     for(const f of g.forts){
       if(dist(f,g.hero)>14)continue;
       const kind=devices[f.type].label;

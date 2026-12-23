@@ -48,6 +48,17 @@ test('从装备箱至林场，近身接应、自动伐木、背负交付、施�
   for(let i=0;i<flightTicks-1;i++)defend(g);
   assert.equal(p.status,'boarding');defend(g);assert.equal(p.status,'safe');assert.equal(g.people[1].status,'field');
 });
+test('停机位只在有可登机居民且运输机空闲时提示呼叫，到位和安全离场分开判定',()=>{
+  const g=start();walk(g,sites[0]);assert.ok(g.canFly);assert.equal(g.prompt,'');
+  walk(g,sites[1]);assert.match(g.prompt,/接应人员/);assert.ok(g.interact());
+  assert.equal(g.prompt,'呼叫运输机');const group=g.eligible();assert.equal(group.length,3);
+  assert.ok(g.call(group.map(p=>p.name)));assert.equal(g.prompt,'');
+  for(let i=0;i<flightTicks/2;i++)defend(g);
+  assert.ok(group.every(p=>g.atHatch(p)&&!g.aboard(p)));
+  for(let i=0;i<flightTicks/2;i++)defend(g);
+  assert.ok(group.every(p=>p.status==='safe'&&!g.atHatch(p)));
+  assert.equal(g.canFly,true);assert.equal(g.canDispatch,false);assert.equal(g.prompt,'');
+});
 test('火坑由工人落成，触发后烧伤后续进入者，六秒熄灭；取消仅退还一次',()=>{
   const g=start();walk(g,sites[1]);assert.ok(g.interact());
   const worker=g.people[0],names=[worker.name],p=point(36,0);
