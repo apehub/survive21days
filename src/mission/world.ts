@@ -7,10 +7,11 @@ import {createFlight} from './flight';
 import {createTerrain} from './terrain';
 import {orders} from './orders';
 import {firePit} from './embers';
-import {dist,key,landing,point,type Point,sites} from './level';
+import {dist,key,landing,point,refuges,type Point,sites} from './level';
 import {Operation,archiveBox,aircraftProgress,panel,radio,type Actor,type Fort,type Trace} from './operation';
 import {HZ} from './outcome';
 import propsUrl from '../../art/review/props/props.glb?url';
+import refugeUrl from '../../art/review/props/refuge.glb?url';
 
 const floor=new T.Plane(new T.Vector3(0,1,0),0);
 const day=new T.Color(0xffe0ac),moon=new T.Color(0xa1caff);
@@ -23,7 +24,16 @@ export async function world(host:HTMLElement){
   const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance',alpha:false});
   const scene=new T.Scene(),soft=shadeTexture();
   const camera=new T.OrthographicCamera(-10,10,6,-6,.1,185);
-  const [kit,flight,hardware]=await Promise.all([loadKit(),createFlight(scene,soft),new GLTFLoader().loadAsync(propsUrl)]);
+  const [kit,flight,hardware,court]=await Promise.all([loadKit(),createFlight(scene,soft),new GLTFLoader().loadAsync(propsUrl),new GLTFLoader().loadAsync(refugeUrl)]);
+  const yards=refuges.map(r=>{
+    const hall=court.scene.clone();setAt(hall,r);scene.add(hall);
+    hall.traverse(o=>{if(o instanceof T.Mesh)o.castShadow=o.receiveShadow=true;});
+    const l=hall.getObjectByName('slideL'),right=hall.getObjectByName('slideR');
+    if(!l||!right)throw Error('缺少院门滑轨节点');
+    const light=new T.Sprite(new T.SpriteMaterial({map:soft,color:0xffb644,blending:T.AdditiveBlending,transparent:true,depthWrite:false}));
+    light.position.set(-1.04,1.82,5.48);hall.add(light);
+    return {r,hall,l,right,light};
+  });
   const cast=await loadCast(kit,soft),terrain=createTerrain(scene,kit,soft);
   setAt(flight.searchCase,archiveBox);scene.add(flight.searchCase);
   const canvas=renderer.domElement;
@@ -123,6 +133,13 @@ export async function world(host:HTMLElement){
     hemi.intensity=T.MathUtils.lerp(1.85,1.32,night);hemi.color.copy(sky).lerp(nightSky,night);hemi.groundColor.copy(dusk).lerp(nightFloor,night);
     setAt(torch,g.hero,2.7);torch.intensity=room?0:night*13;
     terrain.update(time,night,g.hero,g.seen);
+    for(const {r,hall,l,right,light} of yards){
+      hall.visible=dist(g.hero,r.gate)<=14||g.seen.has(key(r.gate));
+      const offset=g.doors.get(r.site)!.open*1.04;
+      l.position.x=-offset;right.position.x=offset;
+      light.scale.setScalar((1.2+night*1.35)*(g.active.has(r.site)?1:1+.18*Math.sin(time*3)));
+      light.material.color.setHex(g.active.has(r.site)?0x7affca:0xffb644);
+    }
     flight.searchCase.visible=!room&&!air&&!g.archive&&g.active.has('shop');
     const f=g.flight,progress=f?aircraftProgress(f.elapsed):null;
     flight.draw(time,room?null:air?drop:g.phase===0?1:null,f&&progress!==null?{...landing(f.site),progress}:null,g.support);

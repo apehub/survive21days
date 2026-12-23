@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Operation,flightTicks,fireTicks,setup,archiveBox,weapons,approach,touchdown,doorsClose,aircraftProgress,flightPhase} from '../src/mission/operation';
-import {dist,point,sites,pathTo,nearest,clearLine,type Point} from '../src/mission/level';
+import {dist,point,sites,pathTo,nearest,clearLine,contact,landing,refuges,inCourt,open,type Point} from '../src/mission/level';
 import {DAY,HZ,LIMIT} from '../src/mission/outcome';
 
 function defend(g:Operation,move:Partial<{dx:number,dz:number}>={}){
@@ -33,7 +33,7 @@ test('军衔解锁高危演习，空勤参战不占营救名额；夜袭增加�
 });
 test('从装备箱至林场，近身接应、自动伐木、背负交付、施工预留、分批空运',()=>{
   const g=start();assert.ok(g.ready);assert.equal(g.call(['林小满']),false);
-  walk(g,sites[1]);assert.ok(g.interact());assert.equal(g.interact(),false);
+  walk(g,contact(sites[1]));assert.ok(g.interact());assert.equal(g.interact(),false);
   const p=g.people[0];assert.equal(p.status,'field');assert.equal(g.order([p.name],'harvest',g.trees[5]),true);
   for(let i=0;i<HZ*12&&!p.log;i++)defend(g);
   assert.ok(p.log>0);assert.equal(g.stock,5);
@@ -50,7 +50,7 @@ test('从装备箱至林场，近身接应、自动伐木、背负交付、施�
 });
 test('停机位只在有可登机居民且运输机空闲时提示呼叫，到位和安全离场分开判定',()=>{
   const g=start();walk(g,sites[0]);assert.ok(g.canFly);assert.equal(g.prompt,'');
-  walk(g,sites[1]);assert.match(g.prompt,/接应人员/);assert.ok(g.interact());
+  walk(g,contact(sites[1]));assert.match(g.prompt,/接应人员/);assert.ok(g.interact());
   assert.equal(g.prompt,'呼叫运输机');const group=g.eligible();assert.equal(group.length,3);
   assert.ok(g.call(group.map(p=>p.name)));assert.equal(g.prompt,'');
   const positions=group.map(p=>point(p.x,p.z));
@@ -67,7 +67,7 @@ test('停机位只在有可登机居民且运输机空闲时提示呼叫，到�
   assert.equal(g.canFly,true);assert.equal(g.canDispatch,false);assert.equal(g.prompt,'');
 });
 test('错过窗口者不能被吸入机舱；离场报告保留名字，原地可重新呼机',()=>{
-  const g=start();walk(g,sites[1]);g.interact();g.enemies=[];
+  const g=start();walk(g,contact(sites[1]));g.interact();g.enemies=[];
   const [a,b]=g.eligible();assert.ok(g.call([a.name,b.name]));
   const f=g.flight!;f.elapsed=doorsClose-2;
   Object.assign(a,point(32,3));Object.assign(b,point(37,3));g.step();
@@ -77,9 +77,11 @@ test('错过窗口者不能被吸入机舱；离场报告保留名字，原地�
   assert.ok(g.call([b.name]));assert.ok(!g.call([b.name]));
 });
 test('火坑由工人落成，触发后烧伤后续进入者，六秒熄灭；取消仅退还一次',()=>{
-  const g=start();walk(g,sites[1]);assert.ok(g.interact());
+  const g=start();walk(g,contact(sites[1]));assert.ok(g.interact());
   const worker=g.people[0],names=[worker.name],p=point(36,0);
-  const [first,late,far]=g.enemies,priorKills=g.kills;g.enemies=[];
+  // The approach to the new gate may already have alerted an enemy. Use fresh
+  // unalerted actors here so this test isolates damage over time, not pursuit.
+  const [first,late,far]=new Operation().enemies,priorKills=g.kills;g.enemies=[];
   assert.ok(g.build('pit',p,names));assert.equal(g.stock,2);
   assert.ok(g.order(names,'hold'));assert.ok(g.order(names,'hold'));assert.equal(g.stock,5);
   assert.ok(g.build('pit',p,names));const trap=g.forts.at(-1)!;
@@ -112,12 +114,12 @@ test('从清晨开始运行 21 个完整昼夜，未发现居民也要移交而�
   const result=()=>g.report;assert.equal(result()?.reason,'handover');assert.equal(result()?.remaining.length,24);
 });
 test('未接应者也计入21天最终移交；登机尚未离场不计入',()=>{
-  const g=start();walk(g,sites[1]);g.interact();assert.ok(g.call(['林小满']));
+  const g=start();walk(g,contact(sites[1]));g.interact();assert.ok(g.call(['林小满']));
   g.tick=LIMIT-1;g.step();assert.equal(g.report?.reason,'handover');assert.equal(g.report?.remaining.length,24);
 });
 test('同一班次截止时已飞离才计数，最后一刻阵亡仍是单人回传',()=>{
   for(const [delta,reason,total] of [[0,'handover',1],[1,'handover',0],[0,'recall',1]] as const){
-    const g=start();walk(g,sites[1]);g.interact();g.enemies=[];
+    const g=start();walk(g,contact(sites[1]));g.interact();g.enemies=[];
     g.tick=LIMIT-flightTicks+delta;assert.ok(g.call(['林小满']));
     while(g.tick<LIMIT-1)g.step();assert.ok(g.aboard(g.people[0]));
     if(reason==='recall')g.hero.hp=0;
@@ -137,7 +139,7 @@ test('精确点射可穿过两个目标，单发只扣一弹并遵守间隔；�
 test('只用行动输入走遍八个区域，收回档案并把全部人员送离，不必守满21天',()=>{
   const g=start();
   for(const i of [1,2,3,4,5,6,7]){
-    const site=sites[i];walk(g,site);assert.ok(g.interact());
+    const site=sites[i];walk(g,contact(site));assert.ok(g.interact(),site.name);
     if(site.id==='shop'){
       assert.equal(g.archive,false);assert.equal(g.interact(),false);
       walk(g,archiveBox);assert.equal(g.canSearch,true);assert.ok(g.interact());

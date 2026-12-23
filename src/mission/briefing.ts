@@ -96,7 +96,7 @@ function briefing(rank: number, highRisk: boolean) {
   const mission = highRisk ? exercise : standard;
   const orders = highRisk
     ? `“盐湾有更多游荡感染者，每晚再增 3 只。两名护卫随你空降，不计入 ${total} 人名单。接上林场夜班，别让他们掉队。”`
-    : `“你的任务是营救临江市盐湾的 ${total} 名居民。你单人空降，先在泵站岛恢复通信，再向东过桥，接应林场夜班。运输机会按你的名单分批接人。”`;
+    : `“你的任务是营救临江市盐湾的 ${total} 名居民。你单人空降，恢复泵站通信，再往东过桥。林场夜班守在灯下的院子里。先隔门联络，报好名单，再守住他们到停机坪的路。”`;
   const counts = Object.entries({civilian: '平民', worker: '工人', medic: '医生', guard: '护卫'})
     .map(([role, label]) => `<span>${label} <b>${roster.filter(([, r]) => r === role).length}</b></span>`).join('');
   return `<div class="sb-content">

@@ -15,9 +15,22 @@ export const sites: Site[] = [
   {id:'town', name:'盐湾镇中心',x:78,z:-1,danger:7,story:'居民：是陶姐让我们看着那盏灯走。她还在北边等人。',roster:[['梁安','civilian'],['朱绮','medic'],['邱阳','civilian'],['孙秀','civilian'],['陈遥','civilian']]},
   {id:'relay', name:'北侧中继站',x:88,z:-32,danger:8,story:'陶姨：最后一个班，还差人守。  /  行动员：这班岗，我来接。',roster:[['陶桂兰','worker'],['简宁','guard'],['章玉','civilian']]}
 ];
+// The front yard is a controlled passage, not an open road. Only residents moving
+// to/from their posts cross its sliding gate; outside pathfinding stops at the sill.
+export const refuges=sites.slice(1).map(s=>{
+  const x=s.x-3,z=s.z-8;
+  const slots=[[0,4.26],[1.03,3.06],[-1.06,3.06],[-1.03,4.32],[1.03,4.32]];
+  return {x,z,site:s.id,inside:point(x,z+4.8),gate:point(x,z+5.4),exit:point(x,z+6.2),
+    posts:slots.slice(0,s.roster.length).map(([dx,dz])=>point(x+dx,z+dz))};
+});
+export type Refuge=typeof refuges[number];
+export const refugeAt=(id:string)=>refuges.find(r=>r.site===id);
+export const contact=(s:Site)=>refugeAt(s.id)?.exit??s;
+export const inCourt=(r:Refuge,p:Point)=>Math.abs(r.x-p.x)<2.45&&p.z>r.z+2.25&&p.z<r.z+5.9;
 export const buildings = sites.flatMap((s,i)=>{
-  const offsets = i===0 ? [[-5,-3]] : [[-3,-5],...[2,4,6].includes(i)?[[6,5]]:[],...i===6?[[7,-7],[-7,6]]:[]];
-  return offsets.map(([x,z])=>({x:s.x+x,z:s.z+z,site:s.id}));
+  const offsets = i===0 ? [[-5,-3]] : [...[2,4,6].includes(i)?[[6,5]]:[],...i===6?[[7,-7],[-7,6]]:[]];
+  const extras=offsets.map(([x,z])=>({x:s.x+x,z:s.z+z,site:s.id}));
+  return i?[refuges[i-1],...extras]:extras;
 });
 // Share the same bends between the field, briefing and navigation display.
 const bends:Record<string,Point[]>={
@@ -35,11 +48,20 @@ export function ground(x:number,z:number) {
   return x>coast && x<106+2*Math.sin(.38*z) && Math.abs(z)<46+1.8*Math.sin(x*.37)-Math.max(0,Math.abs(x-66)-26)*.54;
 }
 export function open(x:number,z:number) {
-  return ground(x,z) && !buildings.some(b=>Math.abs(b.x-x)<2.25&&Math.abs(b.z-z)<2.25);
+  return ground(x,z) && !buildings.some(b=>Math.abs(b.x-x)<2.25&&Math.abs(b.z-z)<2.25)
+    && !refuges.some(r=>Math.abs(r.x-x)<2.45&&z>=r.z+1.1&&z<r.z+5.9);
 }
 export const total = sites.reduce((n,s)=>n+s.roster.length,0);
 export const roleName:Record<Role,string>={worker:'工人',civilian:'居民',guard:'护卫',medic:'医生'};
 export const landing = (s:Point)=>point(s.x,s.z+3);
+// Keep the approach to every gate and the path to the pad free of blueprints.
+export function evacuationLane(p:Point){
+  return refuges.some((r,i)=>{
+    const a=r.exit,b=landing(sites[i+1]),dx=b.x-a.x,dz=b.z-a.z;
+    const u=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.z-a.z)*dz)/(dx*dx+dz*dz)));
+    return dist(p,point(a.x+dx*u,a.z+dz*u))<1.5;
+  });
+}
 export function nearest<T extends Point>(list:readonly T[],p:Point):T {
   return list.reduce((a,b)=>dist(a,p)<=dist(b,p)?a:b);
 }

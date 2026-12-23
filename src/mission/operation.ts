@@ -1,9 +1,10 @@
-import {clearLine,dist,key,landing,nearest,open,pathTo,point,sites,woods,type Point,type Role,type Site} from './level';
+import {clearLine,contact,dist,evacuationLane,key,landing,nearest,open,pathTo,point,refuges,refugeAt,sites,woods,type Point,type Role,type Site} from './level';
+import {advanceDoors,blockedRoute,crossGate,escapePoint,indoors,postDuty,type Resident} from './refuge';
 import {clock,DAY,finish,HZ,type Ledger} from './outcome';
 
 export type Action='idle'|'shoot'|'melee'|'chop'|'carry';
 export type Input={dx?:number;dz?:number;aim?:Point;shoot?:boolean;melee?:boolean;sprint?:boolean};
-export type Order='follow'|'hold'|'move'|'harvest'|'build';
+export type Order='follow'|'hold'|'move'|'harvest'|'build'|'return';
 export const devices={
   fence:{label:'路障',cost:3,description:'吸引并阻挡近处的感染者'},
   mine:{label:'感应雷',cost:2,description:'触发一次，爆破周围 4 米'},
@@ -39,10 +40,10 @@ export const specialties:Record<Role,{hp:number;capacity:number;ammo:number;skil
   medic:{hp:75,capacity:0,ammo:0,skill:'6 米内每秒治疗 6 点'},guard:{hp:105,capacity:0,ammo:90,skill:'卡宾枪 · 11 米'}
 };
 // At the garage door, away from the call point and the landing circle.
-export const archiveBox=point(46,26);
+export const archiveBox=point(51,25);
 const actor=(p:Point,hp:number)=>({...point(p.x,p.z),hp,max:hp,yaw:0,walking:false,action:'idle' as Action,cool:0,hit:0,route:[] as Point[],goal:'',stuck:0});
 export type Actor=ReturnType<typeof actor>;
-export type Person=Actor & Ledger & {role:Role;site:string;order:Order;dest?:Point;log:number;work:number;ammo:number;stock:string};
+export type Person=Actor & Ledger & Resident & {role:Role;site:string;order:Order;dest?:Point;log:number;work:number;ammo:number;stock:string};
 export type Fort=Point & {type:Device;hp:number;ready:boolean;cost:number;builder:string;cool:number};
 export type Enemy=Actor & {alert:number;fast:boolean};
 export type Trace=Point & {end:Point;age:number;type:'shot'|'slash'|'shock'|'burst'};
@@ -92,6 +93,8 @@ export class Operation {
     const w=weapons[this.fireMode];this.say(`${w.name} · 伤害 ${w.damage} · ${w.range} 米 · ${w.targets===2?'可贯穿两名目标':'持续压制'}`);return true;
   }
   hero=actor(sites[0],120);seen=new Set<string>();active=new Set<string>();
+  readonly contacts=new Map<string,string>();
+  readonly doors=new Map(refuges.map(r=>[r.site,{open:0,hold:0,next:0}]));
   people:Person[]=[];enemies:Enemy[]=[];forts:Fort[]=[];effects:Trace[]=[];
   readonly highRisk:boolean;
   readonly support:Person[]=[];
@@ -112,7 +115,11 @@ export class Operation {
     }
     if(loadout==='ammo')this.ammo+=36;else this.meds+=2;
     for(const s of sites){
-      s.roster.forEach(([name,role],i)=>this.people.push({...actor(vacant(s,1.8,i*1.33),specialties[role].hp),role,name,site:s.id,status:'lost',order:'follow',work:0,log:0,ammo:specialties[role].ammo,stock:s.id}));
+      const home=refugeAt(s.id);
+      s.roster.forEach(([name,role],i)=>{
+        const post=home!.posts[i];
+        this.people.push({...actor(post,specialties[role].hp),home,post,role,name,site:s.id,status:'lost',order:'hold',work:0,log:0,ammo:specialties[role].ammo,stock:s.id});
+      });
       for(let i=0;i<s.danger;i++)this.spawn(s,4+this.rand()*5,s.danger>=4&&i%3===1);
     }
     this.team=[...this.people,...this.support];
@@ -125,7 +132,23 @@ export class Operation {
   get time(){return clock(this.tick);}
   get site(){return nearest(sites,this.hero);}
   get pad(){const list=sites.filter(s=>this.active.has(s.id));return list.length?nearest(list,this.hero):sites[0];}
-  get destination():Point {return this.flight?landing(this.flight.site):setup[this.phase]??sites.find(s=>s.id===this.target)??this.pad;}
+  get destination():Point {
+    if(this.flight)return landing(this.flight.site);
+    const s=sites.find(s=>s.id===this.target)??this.pad;
+    return setup[this.phase]??(this.active.has(s.id)?landing(s):contact(s));
+  }
+  private get signal(){
+    return sites.find(s=>s.roster.length&&!this.active.has(s.id)&&dist(this.hero,contact(s))<=2.4&&clearLine(this.hero,contact(s)));
+  }
+  get obstruction(){
+    const f=this.flight;
+    if(!f||f.elapsed>=doorsClose)return;
+    for(const p of this.people){
+      if(p.status!=='boarding'||this.aboard(p))continue;
+      const threat=blockedRoute(this.enemies,indoors(p)?p.home!.exit:p,landing(f.site));
+      if(threat)return threat;
+    }
+  }
   get ready(){return this.phase===setup.length;}
   get canFly(){return this.ready&&this.active.has(this.pad.id)&&dist(this.hero,landing(this.pad))<=9;}
   eligible(s=this.pad){return this.people.filter(p=>p.status==='field'&&dist(p,landing(s))<=10);}
@@ -144,8 +167,8 @@ export class Operation {
   get prompt(){
     if(!this.ready)return setup[this.phase].label;
     if(this.canSearch)return '搜索检修箱 · 回收档案';
-    const s=this.site;
-    if(dist(this.hero,s)<4&&!this.active.has(s.id))return '接应人员 · '+s.name;
+    const s=this.signal;
+    if(s)return '接应人员 · '+s.name+'院门';
     return this.canDispatch?'呼叫运输机':'';
   }
   interact(){
@@ -154,20 +177,30 @@ export class Operation {
       const task=setup[this.phase];if(dist(this.hero,task)>3.5)return this.say('靠近目标再按 E · '+task.label);
       this.phase++;
       if(this.ready){this.active.add('base');this.forts.push({...barricade,type:'fence',hp:170,ready:true,cost:0,builder:'',cool:0});}
-      this.say(this.ready?'通信建立 · 向东过桥，前往林场接应小满':`已完成：${task.label}`);return true;
+      this.say(this.ready?'通信建立 · 向东过桥，在林场门灯旁联络夜班':`已完成：${task.label}`);return true;
     }
     if(this.canSearch){
       this.archive=true;
       this.say('已收好工程档案 · 夜班全员在岗，分守各处岔路。');return true;
     }
-    const s=this.site;
-    if(this.active.has(s.id)||dist(s,this.hero)>=4)return this.say('靠近站点信号点按 E 接应；已开通的站点按 X 调度运输机');
+    const s=this.signal;
+    if(!s)return this.say('靠近门灯按 E 联络；已联络的人员可按 X 选人撤离，或按 Tab 派出');
     this.active.add(s.id);
-    for(const p of this.people)if(p.site===s.id&&p.status==='lost')p.status='field';
+    for(const p of this.people)if(p.site===s.id&&p.status==='lost'){
+      p.status='field';postDuty(p,this.tick);
+    }
     this.ammo+=s.id==='post'?96:36;this.meds+=s.id==='clinic'?4:1;
     if(s.id==='shop')this.stock+=6;
-    this.say(s.story);
-    const pending=sites.filter(a=>!this.active.has(a.id));this.target=pending.length?nearest(pending,this.hero).id:s.id;
+    let line=s.story;
+    if(s.id==='yard'){
+      const danger=blockedRoute(this.enemies,contact(s),landing(s));
+      line=danger?'小满：门外有感染者！我们先不出去。':'小满：我们三个都在。等飞机落地，我们再开门。';
+    }else if(this.active.has('relay')&&(s.id==='town'||s.id==='post')){
+      line=s.id==='post'?'周远：中继站的信号收到了。需要人掩护就叫我们。':'居民：多亏陶姐沿路留的灯，我们才找到了这里。';
+    }else if(s.id==='relay'&&this.active.size<sites.length)line='陶姨：那些门灯是给搜救队留的，别漏了还在等的人。';
+    this.contacts.set(s.id,line);this.say(line);
+    const pending=sites.filter(a=>!this.active.has(a.id));
+    if(this.target===s.id)this.target=pending.length?nearest(pending,this.hero).id:s.id;
     return true;
   }
   call(names:string[]){
@@ -187,7 +220,10 @@ export class Operation {
     }
     if(f.elapsed===doorsClose){
       for(const p of this.people)if(p.status==='boarding'&&!this.aboard(p)){
-        this.release(p);p.status='field';p.order='hold';
+        this.release(p);p.status='field';
+        // A late passenger who has started crossing should return through the gate,
+        // not remain stranded on the threshold or be moved back by teleportation.
+        p.order=p.home?.site===f.site.id&&(!indoors(p)||p.crossing)?'return':'hold';
       }
     }
     if(f.elapsed>=flightTicks){
@@ -205,26 +241,28 @@ export class Operation {
     const f=this.forts.find(f=>!f.ready&&f.builder===p.name);
     if(f){this.forts.splice(this.forts.indexOf(f),1);this.stock+=f.cost;}
     p.dest=undefined;p.route=[];p.goal='';p.work=0;p.stuck=0;
+    p.intent=undefined;p.caution=0;p.fallback=undefined; // Never teleport someone halfway through a door.
   }
   order(names:string[],order:Exclude<Order,'build'>,dest?:Point){
     if(this.report||!this.ready)return false;
     if(order==='move'&&(!dest||!open(dest.x,dest.z)||!this.seen.has(key(dest))))return this.say('目的地未探索或不能通行');
     let n=0;
     for(const p of this.team){
-      if(!names.includes(p.name)||p.status!=='field')continue;
+      if(!names.includes(p.name)||p.status!=='field'||(order==='return'&&!p.home))continue;
       if(order==='harvest'&&p.role!=='worker'&&p.role!=='civilian')continue;
       if(order==='harvest'&&!p.log&&!this.trees.some(t=>t.wood&&this.seen.has(key(t))))continue;
       this.release(p);p.order=order;p.dest=dest?point(dest.x,dest.z):undefined;
       if(order==='harvest'&&dest){const t=nearest(this.trees,dest);p.dest=t.wood&&this.seen.has(key(t))?t:undefined;}
       n++;
     }
-    if(!n)return this.say('没有符合条件的人员或可用树木');
-    this.say(`${n} 人已接令 · `+({follow:'跟随',move:'前往指定位置',harvest:'采木并运到最近站点',hold:'原地守备'}[order]));return true;
+    if(!n)return this.say(!names.length?'请先选人':order==='return'?'只有获救居民可以回原院':'没有符合条件的人员或可用树木');
+    this.say(`${n} 人已接令 · `+({follow:'跟随',move:'前往指定位置',harvest:'采木并运到最近站点',hold:'原地守备',return:'返回原避难所'}[order]));return true;
   }
   build(type:Device,p:Point,names:string[]){
-    if(this.report||!this.ready)return false;
-    const worker=this.people.find(a=>a.status==='field'&&a.role==='worker'&&a.order!=='build'&&(!names.length||names.includes(a.name)));
-    if(!worker)return this.say('需要一名空闲的工人 · 可先在指挥面板选择');
+    if(this.report||!this.ready||!Object.hasOwn(devices,type))return false;
+    const worker=this.people.find(a=>a.status==='field'&&a.role==='worker'&&a.order!=='build'&&names.includes(a.name)&&dist(a,this.hero)<=14);
+    if(!worker)return this.say('请先选中 14 米内未施工的工人');
+    if(evacuationLane(p))return this.say('请留出院门到 H 区的撤离通道');
     if(!open(p.x,p.z)||!this.seen.has(key(p))||dist(p,this.hero)>12||sites.some(s=>dist(p,landing(s))<2.7)||this.forts.some(f=>dist(f,p)<1.8))return this.say('选址无效 · 请选择身边已探索的空地，避开停机位');
     const cost=devices[type].cost;if(this.stock<cost)return this.say(`木材不足 · 需要 ${cost} 木`);
     this.release(worker);this.stock-=cost;worker.order='build';worker.dest=point(p.x,p.z);
@@ -300,30 +338,87 @@ export class Operation {
     if(input.melee)this.fire(h,true);
     else if(input.shoot&&!this.reload&&this.mag){this.mag--;this.fire(h,false);if(!this.mag)this.reloadGun();}
   }
+  private tend(p:Person){
+    if(p.role!=='medic'||this.tick%HZ)return;
+    const inside=indoors(p);
+    const patients:Actor[]=this.team.filter(a=>present(a)&&!this.aboard(a)&&
+      (inside?indoors(a)&&p.home===a.home:!indoors(a)));
+    if(!inside)patients.unshift(this.hero);
+    const hurt=patients.find(a=>a.hp>0&&a.hp<a.max&&dist(p,a)<6&&(inside||clearLine(p,a)));
+    if(hurt){hurt.hp=Math.min(hurt.max,hurt.hp+6);face(p,hurt);p.intent='正在救护';}
+  }
   private crew(){
+    advanceDoors(this.doors);
     this.team.forEach((p,i)=>{
-      if(!present(p)||this.aboard(p))return;stepActor(p);
-      if(p.status==='boarding'){
-        if(this.flight&&flightPhase(this.flight.elapsed)==='loading')go(p,p.dest!,5.5,.8);
+      if(p.status==='lost'){
+        if(dist(p,this.hero)<16){stepActor(p);postDuty(p,this.tick);}
         return;
       }
-      const e=this.enemies.length?nearest(this.enemies,p):undefined;
-      if(p.role==='medic'&&this.tick%HZ===0){
-        const hurt=[this.hero,...this.team.filter(p=>present(p)&&!this.aboard(p))].find(a=>a.hp>0&&a.hp<a.max&&dist(p,a)<6);
-        if(hurt)hurt.hp=Math.min(hurt.max,hurt.hp+6);
+      if(!present(p)||this.aboard(p))return;
+      stepActor(p);p.intent=undefined;
+      const gate=p.home,door=this.doors.get(p.site),waiting=p.status==='boarding';
+      const loading=waiting&&this.flight&&flightPhase(this.flight.elapsed)==='loading';
+      if(p.crossing){
+        // A threat can reach the sill while someone is already stepping out. Until
+        // they clear the gate, let them turn back without ever jumping the wall.
+        if(gate&&p.crossing==='out'&&indoors(p)){
+          const danger=blockedRoute(this.enemies,gate.exit,loading?p.dest!:gate.exit);
+          if(danger||(!waiting&&(p.order==='hold'||p.order==='return'))||(waiting&&!loading)){
+            p.crossing='in';
+            if(danger)p.caution=10;
+          }
+        }
+        crossGate(p,door!,p.crossing);
+        if(p.caution)p.intent='出口受阻';
+        return;
       }
-      if(e&&p.role==='guard'&&dist(p,e)<weapons.escort.range&&p.ammo&&clearLine(p,e)){
-        face(p,e);if(!p.cool){this.fire(p,false);p.ammo--;}
-      }else if(e&&dist(p,e)<1.9){
-        face(p,e);if(!p.cool){this.fire(p,true);p.cool=25;}
-      }else if(e&&dist(p,e)<5&&(p.order==='harvest'||p.order==='build')){
-        const shelter=nearest([this.hero,...sites.filter(s=>this.active.has(s.id))],p);
-        go(p,shelter,5,.7);if(p.log)p.action='carry';
-      }else this.job(p,i);
+      if(gate&&indoors(p)){
+        if(waiting&&!loading){p.intent='院内候机';return;}
+        if(!waiting&&(p.order==='hold'||p.order==='return')){
+          p.order='hold';postDuty(p,this.tick);this.tend(p);return;
+        }
+        // An evacuation checks the entire lane; an explicit work order checks the sill.
+        const danger=blockedRoute(this.enemies,gate.exit,loading?p.dest!:gate.exit);
+        if(danger)p.caution=10;
+        if(p.caution){p.caution--;p.intent=danger?'出口受阻':'观察出口';return;}
+        crossGate(p,door!,'out');return;
+      }
+      const canShoot=p.role==='guard'&&p.ammo>0;
+      const visible=this.enemies.filter(e=>e.hp>0&&dist(p,e)<(canShoot?weapons.escort.range:5)&&clearLine(p,e));
+      const e=visible.length?nearest(visible,p):undefined;
+      const distance=e?dist(p,e):Infinity;
+      if(e&&canShoot&&(!loading||distance<2)){
+        face(p,e);p.intent='掩护射击';if(!p.cool){this.fire(p,false);p.ammo--;}return;
+      }
+      const working=p.order==='harvest'||p.order==='build';
+      if(e&&distance<(working&&!waiting?4:2.55)){
+        if(!p.caution||!p.fallback||dist(p,p.fallback)<.4){
+          p.fallback=escapePoint(p,e,this.enemies);p.route=[];p.stuck=0;
+        }
+        p.caution=12;
+      }
+      if(p.caution){
+        p.caution--;p.intent='遇险暂避';if(p.log)p.action='carry';
+        if(p.fallback)go(p,p.fallback,5,.3);
+        if(e&&distance<1.8&&!p.cool){face(p,e);this.fire(p,true);p.cool=25;}
+        if(!p.caution){p.fallback=undefined;p.route=[];p.stuck=0;}
+        return;
+      }
+      if(waiting){
+        p.intent=loading?'赶往机舱':'原地候机';
+        if(loading)go(p,p.dest!,5.5,.8);
+        return;
+      }
+      if(p.order==='return'&&gate){
+        p.intent='返回院门';
+        if(go(p,gate.exit,4.6,.09))crossGate(p,door!,'in');
+        return;
+      }
+      this.job(p,i);this.tend(p);
     });
   }
   private hostile(){
-    const targets=[this.hero,...this.team.filter(p=>present(p)&&!this.aboard(p))];
+    const targets=[this.hero,...this.team.filter(p=>present(p)&&!indoors(p)&&!this.aboard(p))];
     for(const f of this.forts){
       if(!f.ready||f.hp<=0||f.type==='fence')continue;
       if(f.type==='pit'){
@@ -339,8 +434,8 @@ export class Operation {
         continue;
       }
       if(f.cool&&--f.cool)continue;
-      if(!this.enemies.some(e=>e.hp>0&&dist(e,f)<2))continue;
-      for(const e of this.enemies)if(dist(e,f)<(f.type==='mine'?4:2.5))this.hit(e,f.type==='mine'?120:24);
+      if(!this.enemies.some(e=>e.hp>0&&dist(e,f)<2&&clearLine(f,e)))continue;
+      for(const e of this.enemies)if(dist(e,f)<(f.type==='mine'?4:2.5)&&clearLine(f,e))this.hit(e,f.type==='mine'?120:24);
       if(f.type==='mine')f.hp=0;else{f.cool=HZ;f.hp-=5;}
       this.trace(f,f,f.type==='mine'?'burst':'shock');
     }
@@ -350,7 +445,7 @@ export class Operation {
       const tgt=nearest(targets,e),d=dist(e,tgt);
       if(!e.alert&&d>7+dark*5)continue;
       if(d<7)e.alert=HZ*4;
-      const wall=this.forts.find(f=>f.type==='fence'&&f.ready&&f.hp>0&&dist(f,e)<1.65);
+      const wall=this.forts.find(f=>f.type==='fence'&&f.ready&&f.hp>0&&dist(f,e)<1.65&&clearLine(e,f));
       if(wall||(d<=1.45&&clearLine(e,tgt))){
         face(e,wall??tgt);
         if(e.cool===0){

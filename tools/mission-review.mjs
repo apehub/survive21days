@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const bin=process.argv[2]||['C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','/usr/bin/chromium'].find(existsSync);
 assert.ok(bin,'Pass a local Chromium path');
 const html=readFileSync('dist/index.html','utf8');
-assert.equal(html.match(/;base64,Z2xURg/g)?.length,12);
+assert.equal(html.match(/;base64,Z2xURg/g)?.length,13);
 assert.ok(!/<script[^>]+src=|<link[^>]+stylesheet/.test(html));
 const out=resolve('art/source/checks/mission');mkdirSync(out,{recursive:true});
 function review(veteran,withUI){
@@ -47,7 +47,7 @@ function review(veteran,withUI){
     const pointer=(type,button,x,y)=>c.dispatchEvent(new PointerEvent(type,{button,clientX:x,clientY:y,bubbles:true,pointerId:1}));
     const sample=id=>{
       samples[id]=c.toDataURL('image/png').split(',')[1];
-      if(['room','orders','day','pit-plan','lift','night'].includes(id))overlay(id,id);
+      if(['room','orders','day','refuge','yard','pit-plan','gate-open','pit-ready','pit-burn','approach','lift','night'].includes(id))overlay(id,id);
     };
     try{
       now=performance.now()+400;frame();
@@ -87,16 +87,24 @@ function review(veteran,withUI){
         const r=bar.getBoundingClientRect();pointer(n?'pointermove':'pointerdown',0,r.x+r.width/2,r.bottom+24);frame();
       }
       pointer('pointerup',0,innerWidth*.76,innerHeight*.5);
-      check(!$('op-ammo').textContent.startsWith('24')&&!document.querySelector('#op-labels .hp'),'shoot');tap('KeyE');frame();sample('yard');
-      tap('Tab');frame();click('op-all');click('op-harvest');frame();check($('op-squad').innerText.includes('采集'),'direct gathering orders');
-      click('op-follow');$('op-squad').querySelector('[data-op="pit"]').click();frame();
+      check(!$('op-ammo').textContent.startsWith('24')&&!document.querySelector('#op-labels .hp'),'shoot');
+      check($('op-prompt').hidden&&$('op-labels').textContent.includes('院内 3 人')&&!$('op-labels').textContent.includes('任清'),'road is not the contact point');
+      sample('refuge');key('KeyW');key('KeyA');frame(2);key('KeyW',true);key('KeyA',true);
+      check($('op-prompt').textContent.includes('院门'),'signal at the locked gate');tap('KeyE');frame();sample('yard');
+      key('KeyS');key('KeyD');frame(2);key('KeyS',true);key('KeyD',true);
+      tap('Tab');frame();check($('op-squad').innerText.includes('院内待避')&&$('op-squad').innerText.includes('看守院门'),'crew shelter instead of following');
+      click('op-all');click('op-harvest');frame();check($('op-squad').innerText.includes('采集'),'direct gathering orders');
+      click('op-hold');for(const name of ['林小满','邵叔'])$('op-squad').querySelector(`[data-name="${name}"]`).click();
+      check($('op-squad').querySelector('.unitrow.active')?.dataset.name==='任清','dispatch one named worker');
+      $('op-squad').querySelector('[data-op="pit"]').click();frame();
       check($('op-squad').textContent.includes('持续燃烧'),'pit placement instructions');
-      const x=innerWidth/2+innerHeight*.128,y=innerHeight*.544;
+      // East shoulder of the road, outside both the gate lane and the H exclusion zone.
+      const x=innerWidth/2+innerHeight*.078,y=innerHeight*.518;
       pointer('pointerdown',0,x,y);pointer('pointerup',0,x,y);frame();
       check($('op-pack').textContent.includes('木材 2')&&$('op-labels').textContent.includes('火坑 · 施工中'),'pit materials reserved before construction');
       const tags=[...$('op-labels').querySelectorAll('.tag')].map(tag=>tag.getBoundingClientRect());
       check($('op-labels').textContent.includes('林小满')&&tags.every((a,i)=>tags.slice(i+1).every(b=>a.top>=b.bottom||a.bottom<=b.top||a.left>=b.right||a.right<=b.left)),'crew and construction labels do not overlap');
-      sample('pit-plan');tap('Tab');frame(15);
+      sample('pit-plan');tap('Tab');frame(4);sample('gate-open');frame(18);
       tap('Tab');frame();check($('op-labels').textContent.includes('火坑 · 已启用'),'crew completed pit');sample('pit-ready');tap('Tab');frame();
       tap('KeyX');check($('hangar').querySelectorAll('input').length===3,'three survivors in manifest');
       for(const input of $('hangar').querySelectorAll('input'))input.click();
@@ -107,9 +115,10 @@ function review(veteran,withUI){
       check(!bar.hidden&&before>0&&before<bar.max&&$('op-task').textContent.includes('在途'),'radio and ETA before aircraft');
       tap('Space');frame(2);check(bar.value===before,'pause freezes ETA');tap('Space');
       frame(4);check($('op-task').textContent.includes('进近')&&!bar.hidden,'final approach');sample('approach');
-      frame(4);sample('lift');
-      check(bar.hidden&&$('op-labels').textContent.includes('已登机 3 / 3')&&$('op-saved').textContent.startsWith('00'),'individual boarding before credit');
-      frame(5);check($('op-task').textContent.includes('离场')&&$('op-saved').textContent.startsWith('00'),'no credit before departure');
+      frame(3);sample('lift');
+      check(bar.hidden&&/已登机 [12] \/ 3/.test($('op-labels').textContent)&&$('op-saved').textContent.startsWith('00'),'individual boarding before credit');
+      frame(3);check($('op-labels').textContent.includes('已登机 3 / 3')&&$('op-saved').textContent.startsWith('00'),'last resident has boarded');
+      frame(3);check($('op-task').textContent.includes('离场')&&$('op-saved').textContent.startsWith('00'),'no credit before departure');
       frame(3);check($('op-saved').textContent.startsWith('03'),'airlift departure credits three');
       check($('op-prompt').hidden&&!$('op-lift').classList.contains('active'),'empty landing zone has no call prompt');
       check(!$('op-labels').textContent.includes('燃烧'),'pit expired after damage window');
@@ -143,7 +152,7 @@ function reviewSheet(layers){
     writeFileSync(resolve(out,`ui-${id}.html`),source);
     return `<iframe title="${id}" width="${width}" height="${height}" src="ui-${id}.html"></iframe>`;
   });
-  assert.equal(frames.length,8);
+  assert.equal(frames.length,14);
   const {width,height}=layers.room;
   for(let i=0;i<frames.length;i+=2){
     const pair=`ui-${i/2+1}`,sheet=resolve(out,pair+'.html');

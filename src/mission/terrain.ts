@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { seeded, type Kit } from '../yard/field';
-import { buildings, dist, ground, key, landing, point, lanes, sites, woods, type Point } from './level';
+import { buildings, dist, ground, key, landing, point, lanes, sites, woods, refuges, type Point } from './level';
 
 const tau = Math.PI * 2;
 const west = -18, north = -50, width = 128, depth = 100;
@@ -252,6 +252,7 @@ function scatter(scene:T.Scene,kit:Kit,veil:ReturnType<typeof visibility>['veil'
   // are intertidal, never on route cells. No extra, unharvestable trees.
   function patch(x:number,z:number,s:number){
     if(!ground(x,z)||x>10&&x<27&&Math.abs(z)<2.65)return;
+    if(refuges.some(r=>Math.abs(x-r.x)<2.65&&z>r.z+1&&z<r.z+6.45))return;
     if(pads.some(p=>Math.hypot(x-p.x,z-p.z)<2.87)||buildings.some(p=>Math.abs(x-p.x)<2.16&&Math.abs(z-p.z)<2.3))return;
     for(const path of lanes)for(let i=1;i<path.length;i++){
       const a=path[i-1],b=path[i],dx=b.x-a.x,dz=b.z-a.z;

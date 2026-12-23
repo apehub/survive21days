@@ -1,8 +1,9 @@
-import {buildings,dist,ground,key,landing,roads,roleName,sites,woods,type Point,type Site} from './level';
+import {buildings,contact,dist,ground,key,landing,refuges,roads,roleName,sites,woods,type Point,type Site} from './level';
 
 type IntelState = {
   hero:Point; seen:ReadonlySet<string>; active:ReadonlySet<string>;
-  people:readonly {name:string;status:string}[]; target:string; archive:boolean; highRisk?:boolean;
+  people:readonly {name:string;status:string;intent?:string}[]; target:string; archive:boolean; highRisk?:boolean;
+  flight?:{site:Site;passengers:ReadonlySet<string>}; contacts?:ReadonlyMap<string,string>;
 };
 
 // One metre per cell, north up. Keep the terrain and HTML hit targets on the same projection.
@@ -15,7 +16,7 @@ function bearing(a:Point,b:Point){
   return d<1?'已抵达':`${direction} · ${Math.round(d)} m`;
 }
 
-function draw(canvas:HTMLCanvasElement,{hero,seen}:IntelState,target:Site){
+function draw(canvas:HTMLCanvasElement,{hero,seen}:IntelState,target:Point){
   const scale=12;
   canvas.width=width*scale;canvas.height=height*scale;
   const c=canvas.getContext('2d')!;
@@ -50,6 +51,10 @@ function draw(canvas:HTMLCanvasElement,{hero,seen}:IntelState,target:Site){
     c.fillStyle='#1a3538';c.fillRect(b.x-2.25,b.z-2.25,4.5,4.5);
     c.fillStyle='#7da69b';c.fillRect(b.x-1.9,b.z-1.9,3.8,3.8);
     c.fillStyle='#447a75';c.fillRect(b.x-1.9,b.z,3.8,1.9);
+  }
+  for(const r of refuges){
+    c.fillStyle='#694d37';c.fillRect(r.x-2.35,r.z+2.2,4.7,3.3);
+    c.fillStyle='#ffcd73';c.fillRect(r.x-1,r.gate.z-.2,2,.5);
   }
   for(const tree of woods){
     c.fillStyle='#1d483a';c.beginPath();c.arc(tree.x,tree.z,1.35,0,Math.PI*2);c.fill();
@@ -184,22 +189,24 @@ function mission(s:Site,state:IntelState){
 export function intel(host:HTMLElement,state:IntelState,choose:(id:string)=>void,close:()=>void):void {
   const {active,hero,people}=state;
   const target=sites.find(s=>s.id===state.target)??sites[0];
-  const ledger=new Map(people.map(p=>[p.name,p.status]));
+  const objective=(s:Site)=>active.has(s.id)?landing(s):contact(s);
+  const route=state.flight?.site??target;
+  const ledger=new Map(people.map(p=>[p.name,p]));
   const saved=people.filter(p=>p.status==='safe').length;
   const modal=document.createElement('dialog');
   modal.className='sb-intel';modal.setAttribute('aria-label','盐湾战场情报');
   const pads=sites.filter(s=>active.has(s.id));
   function pin(s:Site){
     const note=mission(s,state);
-    return `<button class="sb-pin ${active.has(s.id)?'sb-open':''}" tabindex="-1" data-site="${s.id}" aria-current="${target===s}" style="${at(s)}">
+    return `<button class="sb-pin ${active.has(s.id)?'sb-open':''}" tabindex="-1" data-site="${s.id}" aria-current="${target===s}" style="${at(contact(s))}">
       <span class="sb-label">${s.name}${note?`<span>${note}</span>`:''}</span></button>`;
   }
   function row(s:Site,i:number){
     const n=s.roster.length,open=active.has(s.id);
-    const count=s.roster.filter(([name])=>ledger.get(name)==='safe').length;
+    const count=s.roster.filter(([name])=>ledger.get(name)?.status==='safe').length;
     const summary=n?(open?`已撤 ${count}/${n}`:`待救 ${n}`):(open?'已部署':'待部署');
     return `<button class="sb-row" data-site="${s.id}" aria-current="${target===s}"><b>${number(i+1)}</b>${s.name}
-      <span>${open?'<span class="sb-h" aria-label="撤离区已开通">H</span>':''}</span><span class="sb-brief">${summary}</span><em>${Math.round(dist(hero,s))} m</em></button>`;
+      <span>${open?'<span class="sb-h" aria-label="撤离区已开通">H</span>':''}</span><span class="sb-brief">${summary}</span><em>${Math.round(dist(hero,objective(s)))} m</em></button>`;
   }
   modal.innerHTML=`<style>${css}</style>
     <div class="sb-top"><strong>战场情报</strong><span class="sb-caption sb-hide">${state.highRisk?'OP–01H　/　断潮':'OP–01　/　盐湾行动'}　·　已暂停</span>
@@ -210,7 +217,7 @@ export function intel(host:HTMLElement,state:IntelState,choose:(id:string)=>void
           <div class="sb-chart"><canvas aria-hidden="true"></canvas>${sites.map(pin).join('')}
             ${pads.map(s=>`<span class="sb-h" style="${at(landing(s))}">H</span>`).join('')}
             <span class="sb-you" aria-label="你的位置" style="${at(hero)}"></span><span class="sb-scale">10 m</span></div>
-          <div class="sb-nav">当前导航 · 直线距离<b>${target.name}　<span>${bearing(hero,target)}</span></b></div><span class="sb-north">N</span>
+          <div class="sb-nav">${state.flight?'本班撤离 · 后续导航待命':'当前导航 · 直线距离'}<b>${route.name} ${active.has(route.id)?'H':'院门'}　<span>${bearing(hero,objective(route))}</span></b></div><span class="sb-north">N</span>
         </div>
         <div class="sb-key"><span><i class="sb-you"></i>你的位置</span><span><i class="sb-diamond"></i>导航目标</span><span><i class="sb-pending"></i>待接应</span><span><b class="sb-h">H</b>可撤离</span><span><i class="sb-fog"></i>未探索</span></div>
       </div>
@@ -226,24 +233,25 @@ export function intel(host:HTMLElement,state:IntelState,choose:(id:string)=>void
     for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.site===s.id));
     // Seeing the signal in the fog (or walking past it) never unlocks names or dialogue.
     const open=active.has(s.id),note=mission(s,state);
-    const report=open?s.story:s.id==='base'?'按行动提示完成岛上部署，开通撤离区。':
-      `登记待救 ${s.roster.length} 人，身份待核实。靠近站点中心按 E 接应，开通撤离区。`;
+    const report=open?(state.contacts?.get(s.id)?'联络记录 · '+state.contacts.get(s.id):s.story):s.id==='base'?'按行动提示完成岛上部署，开通撤离区。':
+      `登记待救 ${s.roster.length} 人，身份待核实。在院门灯下按 E 联络。居民会在院内等候。`;
     const roster=open?s.roster.map(([name,role])=>{
-      const value=ledger.get(name)??'lost';
+      const person=ledger.get(name),value=person?.status??'lost';
       const status=Object.hasOwn(statuses,value)?value:'lost';
-      return `<div class="sb-person">${name}<span>${roleName[role]}</span><b data-state="${status}">${statuses[status]}</b></div>`;
+      const detail=state.flight?.passengers.has(name)?'已登机':(status==='field'||status==='boarding')&&person?.intent||statuses[status];
+      return `<div class="sb-person">${name}<span>${roleName[role]}</span><b data-state="${status}">${detail}</b></div>`;
     }).join(''):'';
-    file.innerHTML=`<div class="sb-title">${s.name}<span>${bearing(hero,s)}</span></div>
+    file.innerHTML=`<div class="sb-title">${s.name}<span>${bearing(hero,objective(s))}</span></div>
       ${note?`<div class="sb-mission">${note}</div>`:''}<div class="sb-text">${report}</div>
       ${open?`<div class="sb-roster">${roster}</div>`:''}`;
     file.scrollTop=0;
-    go.textContent=`${s===target?'继续导航':'设为导航目标'}　·　${s.name}`;
+    go.textContent=`${state.flight?'设为航班后目标':s===target?'继续导航':'设为导航目标'}　·　${s.name}`;
     go.onclick=s===target?close:()=>choose(s.id);
   }
   for(const b of buttons)b.onclick=()=>select(sites.find(s=>s.id===b.dataset.site)!);
   modal.querySelector<HTMLButtonElement>('.sb-return')!.onclick=close;
   modal.oncancel=e=>{e.preventDefault();close();};
-  draw(modal.querySelector('canvas')!,state,target);
-  select(target);
+  draw(modal.querySelector('canvas')!,state,objective(route));
+  select(route);
   host.replaceChildren(modal);modal.showModal();
 }
