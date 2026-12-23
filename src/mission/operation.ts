@@ -75,17 +75,31 @@ export class Operation {
   }
   hero=actor(sites[0],120);seen=new Set<string>();active=new Set<string>();
   people:Person[]=[];enemies:Enemy[]=[];forts:Fort[]=[];effects:Trace[]=[];
+  readonly highRisk:boolean;
+  readonly support:Person[]=[];
+  // Support follows orders and takes damage but never enters the rescue manifest or score.
+  readonly team:Person[];
   trees=woods.map(p=>({...p,wood:12}));
   report?:ReturnType<typeof finish>;
   flight?:{site:Site;elapsed:number;names:string[]};
   target='yard';message='';messageUntil=0;events:string[]=[];
   private lastCell='';
-  constructor(loadout:'ammo'|'medical'='ammo',rank=0,private seed=1729){
+  constructor(loadout:'ammo'|'medical'='ammo',rank=0,private seed=1729,exercise=false){
+    this.highRisk=exercise&&rank>=1;
     this.ammo+=Math.min(5,Math.max(0,Math.floor(rank)))*12;
+    if(this.highRisk){
+      for(const [i,pos] of [point(-3.8,2.8),point(2.1,5.8)].entries()){
+        this.support.push({...actor(pos,120),role:'guard',name:`空勤 ${i+1} 号`,site:'base',status:'field',order:'follow',work:0,log:0,ammo:150,stock:'base'});
+      }
+    }
     if(loadout==='ammo')this.ammo+=36;else this.meds+=2;
     for(const s of sites){
       s.roster.forEach(([name,role],i)=>this.people.push({...actor(vacant(s,1.8,i*1.33),specialties[role].hp),role,name,site:s.id,status:'lost',order:'follow',work:0,log:0,ammo:specialties[role].ammo,stock:s.id}));
       for(let i=0;i<s.danger;i++)this.spawn(s,4+this.rand()*5,s.danger>=4&&i%3===1);
+    }
+    this.team=[...this.people,...this.support];
+    if(this.highRisk)for(const s of sites.slice(1)){
+      this.spawn(s,8,true);this.spawn(s,10,false);
     }
     this.explore();
   }
@@ -166,7 +180,7 @@ export class Operation {
     if(this.report||!this.ready)return false;
     if(order==='move'&&(!dest||!open(dest.x,dest.z)||!this.seen.has(key(dest))))return this.say('目的地未探索或不能通行');
     let n=0;
-    for(const p of this.people){
+    for(const p of this.team){
       if(!names.includes(p.name)||p.status!=='field')continue;
       if(order==='harvest'&&p.role!=='worker'&&p.role!=='civilian')continue;
       if(order==='harvest'&&!p.log&&!this.trees.some(t=>t.wood&&this.seen.has(key(t))))continue;
@@ -257,12 +271,12 @@ export class Operation {
     else if(input.shoot&&!this.reload&&this.mag){this.mag--;this.fire(h,false);if(!this.mag)this.reloadGun();}
   }
   private crew(){
-    this.people.forEach((p,i)=>{
+    this.team.forEach((p,i)=>{
       if(!present(p)||this.aboard(p))return;stepActor(p);
       if(p.status==='boarding'){go(p,p.dest!,5.5,.8);return;}
       const e=this.enemies.length?nearest(this.enemies,p):undefined;
       if(p.role==='medic'&&this.tick%HZ===0){
-        const hurt=[this.hero,...this.people.filter(p=>present(p)&&!this.aboard(p))].find(a=>a.hp>0&&a.hp<a.max&&dist(p,a)<6);
+        const hurt=[this.hero,...this.team.filter(p=>present(p)&&!this.aboard(p))].find(a=>a.hp>0&&a.hp<a.max&&dist(p,a)<6);
         if(hurt)hurt.hp=Math.min(hurt.max,hurt.hp+6);
       }
       if(e&&p.role==='guard'&&dist(p,e)<weapons.escort.range&&p.ammo&&clearLine(p,e)){
@@ -276,7 +290,7 @@ export class Operation {
     });
   }
   private hostile(){
-    const targets=[this.hero,...this.people.filter(p=>present(p)&&!this.aboard(p))];
+    const targets=[this.hero,...this.team.filter(p=>present(p)&&!this.aboard(p))];
     for(const f of this.forts){
       if(f.cool)f.cool--;
       if(!f.ready||f.hp<=0||f.type==='fence'||f.cool)continue;
@@ -300,14 +314,14 @@ export class Operation {
         }
       }else go(e,tgt,(e.fast?3.3:1.8)+dark*.65,.75);
     }
-    for(const p of this.people)if(present(p)&&p.hp<=0){this.release(p);p.status='dead';this.say(`${p.name} 阵亡 · 已更新撤离名单`);}
+    for(const p of this.team)if(present(p)&&p.hp<=0){this.release(p);p.status='dead';this.say(`${p.name} 阵亡 · 已更新人员状态`);}
     this.forts=this.forts.filter(f=>f.hp>0);
     const living=this.enemies.filter(e=>e.hp>0);this.kills+=this.enemies.length-living.length;this.enemies=living;
   }
   private raid(){
     if(!this.ready||this.tick%DAY!==DAY*.5)return;
     const s=this.site;
-    const n=Math.min(12,2+this.time.day);
+    const n=Math.min(12,2+this.time.day)+(this.highRisk?3:0);
     for(let i=0;i<n;i++){
       const center=s.id==='base'?point(25,0):this.hero;
       this.spawn(center,s.id==='base'?1.8:13,i%4===3);this.enemies.at(-1)!.alert=HZ*30;
@@ -319,6 +333,6 @@ export class Operation {
     this.tick++;
     this.effects=this.effects.filter(e=>++e.age<(e.type==='shot'?4:10));
     this.control(input);this.raid();this.crew();this.hostile();this.depart();
-    this.report=finish(this.tick,this.hero.hp,this.people,this.kills,this.archive);
+    this.report=finish(this.tick,this.hero.hp,this.people,this.kills,this.archive,this.highRisk);
   }
 }

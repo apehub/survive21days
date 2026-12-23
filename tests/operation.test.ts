@@ -17,7 +17,20 @@ function walk(g:Operation,to:Point){
     assert.ok(dist(g.hero,p)<.2,`${g.hero.x},${g.hero.z} -> ${p.x},${p.z}`);
   }
 }
-function start(){const g=new Operation();for(const goal of setup){walk(g,goal);assert.ok(g.interact());}return g;}
+function start(g=new Operation()){for(const goal of setup){walk(g,goal);assert.ok(g.interact());}return g;}
+test('军衔解锁高危演习，空勤参战不占营救名额；夜袭增加三人且结算仅奖励生还者',()=>{
+  const recruit=new Operation('ammo',0,1729,true);assert.equal(recruit.highRisk,false);assert.equal(recruit.support.length,0);
+  const normal=start(new Operation('medical',1)),g=start(new Operation('medical',1,1729,true));
+  assert.equal(normal.support.length,0);assert.equal(g.support.length,2);assert.equal(g.people.length,24);
+  assert.equal(g.enemies.length,normal.enemies.length+14);assert.equal(g.ammo,84);assert.equal(g.meds,4);
+  assert.ok(g.order([g.support[0].name],'hold'));assert.equal(g.support[0].order,'hold');
+  assert.equal(g.call([g.support[0].name]),false);assert.equal(g.eligible().length,0);
+  const before=g.enemies.length;g.tick=DAY/2-1;g.step();assert.equal(g.enemies.length,before+6);
+  g.people.forEach(p=>p.status='safe');g.step();assert.equal(g.report?.evacuated.length,24);
+  assert.equal(g.report?.reason,'cleared');assert.equal(g.report?.merit,142);assert.equal(g.report?.highRisk,true);
+  const failure=new Operation('ammo',5,1729,true);failure.people[0].status='safe';failure.hero.hp=0;failure.step();
+  assert.equal(failure.report?.reason,'recall');assert.equal(failure.report?.merit,0);
+});
 test('从装备箱至林场，近身接应、自动伐木、背负交付、施工预留、分批空运',()=>{
   const g=start();assert.ok(g.ready);assert.equal(g.call(['林小满']),false);
   walk(g,sites[1]);assert.ok(g.interact());assert.equal(g.interact(),false);

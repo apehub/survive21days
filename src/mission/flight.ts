@@ -20,6 +20,8 @@ export async function createFlight(scene:THREE.Scene, soft:THREE.Texture) {
   const aircraft = node('transport'), main = node('mainRotor'), tail = node('tailRotor');
   const hatch = node('hatch'), closedZ = hatch.position.z;
   const chute = node('canopy'), shoulder = chute.position.y;
+  const escortChutes=[chute.clone(),chute.clone()];
+  for(const extra of escortChutes){extra.visible=false;kit.add(extra);}
   const crate = node('crate'), cargoChute = node('cargoCanopy');
 
   // A separate copy for the optional garage search; never move the live supply drop.
@@ -54,7 +56,7 @@ export async function createFlight(scene:THREE.Scene, soft:THREE.Texture) {
   aircraft.visible = chute.visible = crate.visible = false;
   scene.add(kit);
 
-  function draw(time:number, drop:number|null, lift:Lift|null) {
+  function draw(time:number, drop:number|null, lift:Lift|null, escorts:readonly {x:number;z:number}[]=[]) {
     // The shoulder pivot is relative to the hero's feet; never animate the hero twice.
     chute.visible = drop !== null && drop < 1;
     crate.visible = ground.visible = drop !== null;
@@ -75,6 +77,13 @@ export async function createFlight(scene:THREE.Scene, soft:THREE.Texture) {
       ground.material.opacity = .15+descent*.52;
     }
 
+    escortChutes.forEach((copy,i)=>{
+      const p=escorts[i];copy.visible=chute.visible&&!!p;
+      if(copy.visible){
+        copy.position.set(p.x,chute.position.y,p.z);
+        copy.rotation.copy(chute.rotation);copy.scale.copy(chute.scale);
+      }
+    });
     aircraft.visible = pad.visible = lift !== null;
     if (!lift) return;
     const p = lift.progress;
