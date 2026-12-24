@@ -24,8 +24,11 @@
 | `FIELD_LIGHTS=1` | 两组同为两人撤离的错配名单，都不能收到侦察员回执；正确名单另见 `FIELD_RETURN`、`FIELD_AIR`。 |
 | `FIELD_WARNING=1` | 区分战士受击与沈岚短暂避险，暂停可回顾，回传时已登机不算获救，重试清除记录。 |
 | `FIELD_ROUTE=1` | 同一诊所正门、相同人员、零枪零放飞：直走、提前横移、停一秒再横移。对照 `route-fork` 和 `route-still` 的落脚短弧；另验刚背起就放下的提示和换枪。 |
+| `FIELD_PORCH=1` | H 与移动同时起步，四次分别在抵近、抵近后、收讯、收讯后按 G。对照门廊快照、悬停噪声、追击标签首帧、窗讯与暂停时效。 |
 
-**策略复跑**：分别运行 `node --import tsx tools/airlift-trials.ts`、`node --import tsx tools/escort-warning-trials.ts`、`node --import tsx tools/escort-route-trials.ts`。这些是指定输入的对照，不是随机通关率或真人评测。结论、失败路线和控制条件见[产品评审第 09～12 节](docs/product-review.md)。
+**蜂鸟 · 空运演练**：按 H 查门廊，抵近时记下东侧街面的一次观察，显示 6 实秒。时间是拍摄时刻，并非实时追踪；厢车后、西侧和室内未核实。继续悬停满 2 实秒另报侧窗疑点，噪声可能惊动感染者。按 G 可提前召回，已用架次不退。
+
+**策略复跑**：分别运行 `node --import tsx tools/airlift-trials.ts`、`node --import tsx tools/escort-warning-trials.ts`、`node --import tsx tools/escort-route-trials.ts`、`node --import tsx tools/porch-trials.ts`。这些是指定输入的对照，不是随机通关率或真人评测。结论、失败路线和控制条件见[产品评审第 09～13 节](docs/product-review.md)。
 
 ## 旧七站基线与回归操作
 

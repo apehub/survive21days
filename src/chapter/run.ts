@@ -15,7 +15,7 @@ const controls=`<dl><dt>WASD　/　Shift</dt><dd>移动 / 冲刺</dd><dt>E　/�
 const hud=`<div id="c1-hud" hidden>
   <div class="field-top"><div class="field-job"><small>第七小队　/　北街诊所 · 转移演练</small><strong id="c1-mission"></strong><span id="c1-next"></span></div>
   <div class="field-clock"><b id="c1-time"></b><small id="c1-light"></small><small id="c1-window"></small></div>
-  <div class="field-tools"><button id="c1-pause" aria-label="暂停与操作说明">暂停　Esc</button><div id="c1-uav"></div><div id="c1-clue"></div></div></div>
+  <div class="field-tools"><button id="c1-pause" aria-label="暂停与操作说明">暂停　Esc</button><div id="c1-uav"></div><div id="c1-porch"></div><div id="c1-clue"></div></div></div>
   <div id="c1-tags"></div><div id="c1-aim"></div>
   <div class="field-bottom"><div id="c1-health"><small>七队　/　01</small><strong></strong><div><i></i></div></div>
   <div class="field-context"><div role="status" id="c1-notice"></div><div id="c1-action"></div></div>
@@ -126,8 +126,20 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
       else tagList[tagList.length-1].hidden=true;
       team.forEach((p,i)=>tag(g.enemies.length+1+i,p.at,`${p.name} · ${!p.hp?'倒下':p.joined?p.id==='shen'?'医护':'居民':'待接应'}`,'friend',2.03,p.seen && !p.arrived && g.visible(p.at)));
     }
+    const porchHover=air && hover && d.target==='porch';
+    const scanSeconds=porchHover?Math.floor(d.scanTicks*10/hz)/10:d.scanTicks/hz;
+    const recall=d.phase!=='back' && !(air && (air.lift || g.end));
     text($('uav'),d.phase==='ready'?`蜂鸟待命 · ${d.left} 架次　G 北窗 / H 门廊`:
-      `蜂鸟 · ${phases[d.phase]}${d.phase==='back'?'':d.target==='north'?'北窗':'门廊'}${hover?' '+(d.scanTicks/hz).toFixed(1)+' 秒':''}${d.phase==='back'?'':'　G 召回'}`);
+      `蜂鸟 · ${phases[d.phase]}${d.phase==='back'?'':d.target==='north'?'北窗':'门廊'}${hover?' '+scanSeconds.toFixed(1)+' 秒':''}`+
+      (recall?'　G 召回':'')+(porchHover && recall?'\n悬停噪声可能惊动感染者':''));
+    // A dated observation survives recall, not a live view or the later window clue.
+    const report=air && !g.end?g.porchReport:undefined;
+    let snapshot='';
+    if(report && g.tick>=report.tick && g.tick-report.tick<6*hz) {
+      const sight=report.sight==='moving'?'曾见感染者移动':report.sight==='still'?'曾见感染者，未见移动':'当时未辨出感染者，未必无人';
+      snapshot=`${daylight(report.tick).time}　蜂鸟 · 门廊快照\n东侧街面${sight}\n厢车后方、西侧及室内未核实`;
+    }
+    text($('porch'),snapshot);
     text($('clue'),g.clue?daylight(g.clueAt).time+'　'+g.clue:'');
     text(el('#c1-health strong'),`${g.hp} / 120　${g.carrying?'背负':'单兵'}`);
     el('#c1-health i').style.width=(g.hp/1.2)+'%';

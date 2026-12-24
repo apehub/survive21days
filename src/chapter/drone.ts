@@ -1,4 +1,4 @@
-import {clinicLight, clinicPoints, clinicSight, type Point} from './clinic';
+import {clinicLight, clinicPoints, clinicSight, type Doors, type Point} from './clinic';
 import {operation} from './mission';
 
 const hz = operation.hz;
@@ -16,7 +16,23 @@ export interface Drone {
   leg:'exit'|'rise'|'cross'|'drop'|'approach';
 }
 type Command = {pilot:Point; send?:Point; recall?:boolean; apron?:boolean};
-type Report = {sound?:{at:Point; power:number; radius:number}; message?:string; clue?:string};
+type Report = {sound?:{at:Point; power:number; radius:number}; message?:string; clue?:string; arrived?:Drone['target']};
+
+// The nose faces local +Z. The camera can pitch, but cannot pan past the 90° field of view.
+export function porchSight(d:Drone, doors:Doors, targets:readonly {at:Point; hp:number; moving:boolean}[],
+  before:readonly Point[]):'still'|'moving'|'none' {
+  const fx=Math.sin(d.yaw), fz=Math.cos(d.yaw);
+  let still=false;
+  for(const [i,{at,hp,moving}] of targets.entries()) {
+    if(hp<=0 || at.x<=d.at.x || clinicLight(at)==='inside') continue;
+    const dx=at.x-d.at.x, dz=at.z-d.at.z, range=Math.hypot(dx,dz);
+    if(range>8 || dx*fx+dz*fz < range*(Math.SQRT1_2-1e-12) || !clinicSight(d.at,at,doors)) continue;
+    // A lethal hit may end pursuit before later walkers have refreshed their moving flags.
+    if(moving && !same(at,before[i])) return 'moving';
+    still=true;
+  }
+  return still?'still':'none';
+}
 
 export function createDrone():Drone {
   return {at:{...clinicPoints.street}, height:0, yaw:0, phase:'ready', left:2,
@@ -108,7 +124,7 @@ export function stepDrone(d:Drone, {pilot,send,recall,apron}:Command):Report {
     }
     d.phase = 'scan';
     d.yaw = Math.atan2(view.window.x - d.at.x, view.window.z - d.at.z);
-    return {message:`蜂鸟抵近${view.name}，正在观察。`};
+    return {message:`蜂鸟抵近${view.name}，正在观察。`, arrived:d.target};
   }
 
   // Match the D1 rehearsal: 40 per second, not a 40-point impulse per frame.

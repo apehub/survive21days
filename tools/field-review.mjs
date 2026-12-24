@@ -589,9 +589,9 @@ async function warningFlight(hud,shot){
 
 // Observe the actual HUD, not the simulation's line-of-sight test. The passive HUD ignores pointer events,
 // so test visible labels against the painted panels by geometry.
-function routeView(){
+function routeView(porch=false){
   const shown=el=>el.checkVisibility({opacityProperty:true,visibilityProperty:true});
-  const panels=[...document.querySelectorAll('#c1-hud :is(.field-job,.field-clock,#c1-pause,#c1-uav,#c1-clue,.order-roster,.order-bar,#c1-health,#c1-action,#c1-notice,#c1-gun)')].filter(shown);
+  const panels=[...document.querySelectorAll('#c1-hud :is(.field-job,.field-clock,#c1-pause,#c1-uav,#c1-porch,#c1-clue,.order-roster,.order-bar,#c1-health,#c1-action,#c1-notice,#c1-gun)')].filter(shown);
   const tags=[...document.querySelectorAll('#c1-tags span')].filter(shown);
   const describe=el=>{
     const r=el.getBoundingClientRect();
@@ -601,9 +601,23 @@ function routeView(){
       return r.left<b.right&&b.left<r.right&&r.top<b.bottom&&b.top<r.bottom;
     }).map(other=>other.id||other.className);
     return {id:el.id,text:el.innerText.replace(/\s/g,''),x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2),
-      clipped:r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight||el.scrollWidth>el.clientWidth+1,overlaps};
+      clipped:!r.width||!r.height||r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight||
+        el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1,overlaps};
   };
-  return {enemies:tags.filter(el=>el.matches('.quiet,.warn')).map(describe),
+  const enemies=tags.filter(el=>el.matches('.quiet,.warn')).map(describe);
+  if(porch){
+    const tools=['pause','uav','porch','clue'].map(id=>{
+      const nodes=document.querySelectorAll('#c1-hud .field-tools #c1-'+id);
+      if(nodes.length!==1)throw Error(`Expected one #c1-${id}, found ${nodes.length}`);
+      const el=nodes[0];
+      if(shown(el))return describe(el);
+      if(el.textContent)throw Error(`Hidden stale #c1-${id}: ${el.textContent}`);
+      return null;
+    });
+    return {enemies,tools,prompts:panels.filter(el=>el.matches('#c1-action,#c1-notice')).map(describe),
+      body:document.querySelector('#c1-hud').innerText.replace(/\s/g,'')};
+  }
+  return {enemies,
     prompts:panels.filter(el=>el.matches('#c1-action,#c1-notice,.field-job')).map(describe),
     weightHint:/负重步伐|负重脚步|惊动|惊醒/.test(document.querySelector('#c1-hud').innerText)};
 }
@@ -705,6 +719,108 @@ async function routeFlight(hud,shot){
   await key('Escape');await click('#c1-leave');
 }
 
+// FIELD_PORCH=1: the same street walk, changing only the tick that G interrupts the flight.
+async function porchFlight(width,hud,shot){
+  await click('#c1-air');await evaluate(waitForScene);await advance(0);
+  const ready=n=>`蜂鸟待命·${n}架次G北窗/H门廊`,out='蜂鸟·飞往门廊G召回',back='蜂鸟·返航';
+  const hover=seconds=>`蜂鸟·观察门廊${seconds}秒G召回悬停噪声可能惊动感染者`;
+  const photo='06:03蜂鸟·门廊快照东侧街面曾见感染者，未见移动厢车后方、西侧及室内未核实';
+  const clue='06:05蜂鸟·门廊侧窗有晃动的暗影，无法确认是否有人。';
+  const readable=item=>!item.clipped&&!item.overlaps.length;
+  const recallWalking=async()=>{
+    await keyEvent('KeyW','rawKeyDown');await key('KeyG',1);await keyEvent('KeyW','keyUp');
+  };
+  const pause=async()=>{
+    await click('#c1-pause');await hud({result:/行动暂停/});await lampLog('pause');
+  };
+  const freeze=async view=>{
+    await pause();await advance(180);await hud({result:/行动暂停/});
+    await click('#c1-resume');await advance(0);
+    assert.deepEqual(await evaluate(routeView,true),view,'pause advanced the flight, dated reports or street');
+  };
+  let approach;
+  for(const recall of [94,95,154,155]){
+    async function look(tick,uav,{street,notice,frame}={}){
+      const label=`${width} G${recall} tick ${tick}`;
+      const status=await hud({gun:/步枪24\/48/,health:recall===155&&tick>=167?/108\/120单兵/:/120\/120单兵/});
+      const view=await evaluate(routeView,true),{tools,enemies,prompts,body}=view;
+      if(frame){
+        console.log('porch',label,JSON.stringify({tools,enemies,prompts}));await shot('porch-'+frame);
+      }
+      assert.equal(status.time,`06:0${Math.floor(tick/30)}`,label);
+      if(notice)assert.match(status.notice,notice,label);
+      const dated=recall>94&&tick>=94&&tick<274,windowClue=recall>154&&tick>=154;
+      assert.deepEqual(tools.slice(1).map(el=>el?el.text:null),[uav,dated?photo:null,windowClue?clue:null],label);
+      if(!dated)assert.doesNotMatch(body,/门廊快照|东侧街面|厢车后方/,label);
+      if(!windowClue)assert.doesNotMatch(body,/门廊侧窗|晃动的暗影/,label);
+      if(!uav.includes('观察'))assert.doesNotMatch(body,/悬停噪声/,label);
+      assert.doesNotMatch(body,/俞平|沈岚|张伯/,label);
+      await evaluate(point,'#c1-pause',.5,.5);
+      for(const item of [...tools.filter(Boolean),...prompts])assert.ok(readable(item),`${label}: ${JSON.stringify(item)}`);
+      if(street){
+        assert.deepEqual(enemies.map(e=>e.text),street,label);
+        for(const [i,item] of enemies.entries()){
+          assert.ok(readable(item),`${label}: ${JSON.stringify(item)}`);
+          assert.ok(i===0?item.x<width/2:item.x>width/2,`${label}: expected ${i===0?'west':'east'} label`);
+        }
+      }
+      return view;
+    }
+    await look(0,ready(2),{street:[]});await key('Space',1);
+    // Do not spend the launch tick standing still: that moves arrival from 94 to 95.
+    await keyEvent('KeyD','rawKeyDown');await key('KeyH',1);await advance(79);await keyEvent('KeyD','keyUp');
+    await key('KeyW',13);
+    const before=await look(93,out,{street:[],frame:recall===94?'approach':null});
+    if(!approach)approach=before;else assert.deepEqual(before,approach,'different approach before recall');
+    if(recall===94){
+      await recallWalking();await look(94,back,{street:[],notice:/已收到召回指令/,frame:'interrupted'});
+      await key('KeyW',88);await look(182,ready(1),{notice:/已回收/,street:['睡眠']});
+    }else{
+      await key('KeyW',1);await look(94,hover('0.0'),{street:[],notice:/抵近门廊/,frame:recall===95?'arrival':null});
+      if(recall===95){
+        await recallWalking();await look(95,back,{street:[],notice:/已收到召回指令/});
+        await key('KeyW',70);await look(165,back,{street:['睡眠'],frame:'early-west'});
+        // Check every frame up to the first east label, including recovery and its notice.
+        for(let tick=166;tick<=197;tick++){
+          await key('KeyW',1);await look(tick,tick<183?back:ready(1),{street:['睡眠']});
+        }
+        await key('KeyW',1);await look(198,ready(1),{street:['睡眠','睡眠'],notice:/已回收/,frame:'early-east'});
+        await key('KeyW',12);await advance(63);
+        await freeze(await look(273,ready(1),{street:['睡眠','睡眠'],frame:'age179'}));
+        await advance(1);await look(274,ready(1),{street:['睡眠','睡眠'],frame:'age180'});
+      }else if(recall===154){
+        await key('KeyW',59);await look(153,hover('1.9'),{street:['活动·追击']});
+        await recallWalking();await look(154,back,{street:['活动·追击'],notice:/已收到召回指令/,frame:'no-clue'});
+        await key('KeyW',11);await look(165,back,{street:['活动·追击']});
+      }else{
+        await key('KeyW',39);
+        // A pursuit at tick 133 in the rules is not evidence of a readable label on screen.
+        const sample=await look(133,hover('1.3'),{frame:'tick133'});
+        let first;
+        for(let tick=133;tick<=153;tick++){
+          if(tick>133)await key('KeyW',1);
+          const {enemies}=tick===133?sample:await evaluate(routeView,true);
+          if(!first&&enemies.some(e=>e.text==='活动·追击'&&readable(e))){
+            first=tick;console.log(width,'first readable pursuit',first,JSON.stringify(enemies));await shot('porch-first-chase');
+          }
+        }
+        assert.ok(first,'no readable pursuit by the last frame before the window clue');
+        await freeze(await look(153,hover('1.9'),{street:['活动·追击'],frame:'scan59'}));
+        await key('KeyW',1);await look(154,hover('2.0'),{street:['活动·追击'],frame:'scan60'});
+        // The central clue can outlast recall. Verify the phase and vanished noise warning on the UAV itself.
+        await recallWalking();await look(155,back,{street:['活动·追击']});
+        await key('KeyW',10);await look(165,back,{street:['活动·追击'],frame:'late-west'});
+        await key('KeyW',2);await look(167,back,{notice:/遭到攻击.*−12/});
+        await key('KeyW',30);await look(197,back,{street:['活动·追击']});
+        await key('KeyW',1);await look(198,back,{street:['活动·追击','睡眠'],frame:'late-east'});
+      }
+    }
+    await pause();await click('#c1-restart');await advance(0);await incidentLog();
+    await hud({mission:/空投中/});await look(0,ready(2),{street:[]});
+  }
+  await pause();await click('#c1-leave');
+}
+
 async function review(width,height){
   const size=`${width}x${height}`,shots=[];
   const {browserContextId}=await send('Target.createBrowserContext');
@@ -734,6 +850,13 @@ async function review(width,height){
   }
   await click('#c1-accept');await click('#c1-confirm');
   const order=await read('order');assert.match(order,/北街诊所.*地面接近/);
+  if(process.env.FIELD_PORCH==='1') {
+    await porchFlight(width,hud,shot);
+    assert.equal(await read('order'),order,'same signed order after porch sorties');
+    assert.deepEqual(errors,[]);await send('Target.disposeBrowserContext',{browserContextId});
+    console.log(size,'porch: interrupted arrival, dated snapshot, first visible chase, window clue, recall, restart, isolation',shots.length);
+    return;
+  }
   if(process.env.FIELD_ROUTE==='1') {
     await routeFlight(hud,shot);
     assert.equal(await read('order'),order,'same signed order after straight and side routes');

@@ -57,7 +57,7 @@
 #c1-hud .field-top,#c1-hud .field-bottom{position:absolute;left:clamp(15px,2vw,38px);right:clamp(15px,2vw,38px);display:grid;grid-template-columns:1fr auto 1fr;gap:14px;align-items:start;z-index:2}
 #c1-hud .field-top{top:20px}
 #c1-hud .field-bottom{bottom:20px;align-items:end}
-#c1-hud :is(.field-job,.field-clock,#c1-health,#c1-gun,#c1-uav,#c1-clue,#c1-action,#c1-notice){background:var(--field);border:1px solid var(--edge);box-shadow:0 3px 10px #08101425}
+#c1-hud :is(.field-job,.field-clock,#c1-health,#c1-gun,#c1-uav,#c1-porch,#c1-clue,#c1-action,#c1-notice){background:var(--field);border:1px solid var(--edge);box-shadow:0 3px 10px #08101425}
 #c1-hud .field-job{justify-self:start;padding:12px 18px;border-left:3px solid var(--amber)}
 #c1-hud .field-job small{color:var(--mint);letter-spacing:.06em}
 #c1-mission{display:block;color:#fff1d6;font-size:20px;margin:4px 0;font-weight:650}
@@ -65,9 +65,13 @@
 #c1-hud .field-clock{padding:7px 16px 9px;text-align:center}
 #c1-time{font:600 26px/1.25 Consolas,monospace;letter-spacing:.06em}
 #c1-hud .field-tools{justify-self:end;display:flex;flex-direction:column;align-items:flex-end;gap:6px;text-align:right;max-width:300px}
-#c1-uav,#c1-clue{padding:7px 12px;font-size:14px;color:var(--mint)}
+#c1-uav,#c1-clue,#c1-porch{padding:7px 12px;font-size:14px;color:var(--mint)}
+#c1-uav,#c1-porch{white-space:pre-line;font-variant-numeric:tabular-nums}
+#c1-porch{color:#f7f7e9}
+#c1-porch::first-line{color:var(--mint)}
 #c1-clue{color:#ffdda7;max-width:260px}
-#c1-hud :is(#c1-notice,#c1-clue):empty{display:none}
+#c1-hud :is(#c1-notice,#c1-porch,#c1-clue):empty{display:none}
+#c1-hud .field-tools:has(#c1-porch:not(:empty)) :is(#c1-uav,#c1-porch,#c1-clue){padding:5px 9px;line-height:1.35}
 #c1-health,#c1-gun{padding:10px 15px;min-width:185px;justify-self:start}
 #c1-health strong,#c1-gun strong{font:600 20px/1.5 Consolas,'Microsoft YaHei UI',sans-serif;letter-spacing:.015em}
 #c1-health div{height:4px;background:#435659;margin:5px 0 2px}
@@ -91,4 +95,4 @@
 #c1-details dt{color:var(--mint)}#c1-details dd{margin:0}
 #c1-overlay .field-choices{display:flex;gap:9px;flex-wrap:wrap}
 #c1-overlay .field-choices button:not([hidden]):first-child,#c1-overlay #c1-resume[hidden]+#c1-restart{background:var(--amber);color:#102528;font-weight:700}
-@media(max-width:1050px),(max-height:680px){#c1-hud .field-top{top:13px}#c1-hud .field-bottom{bottom:13px}#c1-hud .field-job,#c1-health,#c1-gun{padding:8px 11px}#c1-mission{font-size:17px}#c1-hud #c1-next,#c1-uav,#c1-clue{font-size:13px}#c1-hud .field-tools{max-width:255px}#c1-health,#c1-gun{min-width:158px}#c1-fieldview button{padding:7px 12px}#c1-hud .field-context{font-size:14px}}
+@media(max-width:1050px),(max-height:680px){#c1-hud .field-top{top:13px}#c1-hud .field-bottom{bottom:13px}#c1-hud .field-job,#c1-health,#c1-gun{padding:8px 11px}#c1-mission{font-size:17px}#c1-hud #c1-next,#c1-uav,#c1-porch,#c1-clue{font-size:13px}#c1-hud .field-tools{max-width:255px}#c1-health,#c1-gun{min-width:158px}#c1-fieldview button{padding:7px 12px}#c1-hud .field-context{font-size:14px}}

@@ -5,7 +5,7 @@ import {distance,heading,pursueGroup,walker} from './pursuit';
 import {Convoy,inField,needsContact,residentPlace,streetRelay} from './convoy';
 import type {Directive} from './escort';
 import {createCombat,stepCombat} from './combat';
-import {createDrone,stepDrone} from './drone';
+import {createDrone,porchSight,stepDrone} from './drone';
 
 const hz=operation.hz;
 export const relay=streetRelay;
@@ -32,6 +32,8 @@ export class ClinicRun {
   private pace=0;
   private lastFootfall?:Readonly<{tick:number;at:Readonly<Point>}>;
   get footfall(){return this.carrying && !this.end?this.lastFootfall:undefined;}
+  private lastPorch?:Readonly<{tick:number;sight:ReturnType<typeof porchSight>}>;
+  get porchReport(){return this.lastPorch;}
   readonly convoy:Convoy;
   constructor(readonly approach:Approach='foot',crew:boolean|'air'=false) {
     this.convoy=new Convoy(!!crew,crew==='air');
@@ -242,6 +244,7 @@ export class ClinicRun {
       const message=group.advance(this,input.orders??[],sounds);
       if(message)this.tell(message,3);
     }
+    const beforePhoto=air && flight.arrived==='porch'?this.enemies.map(e=>({...e.at})):undefined;
     let hurt=false;
     for(const e of this.enemies) {
       const active=group.people.filter(inField);
@@ -255,6 +258,9 @@ export class ClinicRun {
       this.report.damage+=lost; this.hp=Math.max(0,this.hp-damage);
       this.hurt=9; this.tell(`遭到攻击 · 生命 −${damage}`,4,30);
       if(!this.hp)break;
+    }
+    if(beforePhoto) {
+      this.lastPorch=Object.freeze({tick:this.tick,sight:porchSight(this.drone,this.doors,this.enemies,beforePhoto)});
     }
     if(this.hp===0 || this.tick>=dayLimit) {
       air?.pruneQueue(group.people);
