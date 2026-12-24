@@ -6,6 +6,10 @@
 
 [世界观、剧情与编制](docs/lightkeepers.md) · [首关与界面设计](docs/chapter-01.md) · [开发计划、分工与验收](docs/chapter-01-plan.md) · [产品首评](docs/product-review.md)
 
+**第一章开发入口（仅出勤筹划）**：`npm ci` 后运行 `npm run dev`，在终端所示地址后加 `?chapter=1`。图面和右侧名单都能改首查点，接令后可比较地面和无人机的声音试算。Esc 返回一层；修改后可放弃、恢复原单。行动单只在本页面有效，不进入旧关、不写军功。时间是单白天试案，不是实时战局。**尚不能从此入口出击。**
+
+离线验证：`npm test`、`npm run build` 后运行 `node tools/chapter-review.mjs`，读取 `dist/index.html?chapter=1`，断网回放两种尺寸的筹划、简报和行动单，审查截图在 `art/source/checks/chapter/`。场景和感知的规则测试另见 `tests/chapter-*.test.ts`。
+
 ## 旧七站基线与回归操作
 
 2026-12-23 用户确认盐湾林场三维样板的基本操作与美术：以本地 Blender 的黄帽检修工、青顶卸货棚、冷暖昼夜及斜俯视为基准，进入完整首图开发。首图以营救居民为目标，WASD 直控、鼠标瞄准，保留人员指挥。主角阵亡单人回传且任务失败；无待撤人员即收队、离场后清理；最迟 21 天移交剩余搜救工作。旧的守核心设定及下文其他候选方案不覆盖新决定。
