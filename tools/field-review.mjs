@@ -149,11 +149,88 @@ async function click(selector){
 }
 const advance=ticks=>evaluate(n=>window.fieldReview.advance(n),ticks);
 async function key(code,ticks=0){
-  const key=code==='Space'?' ':code==='Escape'?'Escape':code.slice(-1).toLowerCase();
-  const windowsVirtualKeyCode=code==='Escape'?27:key.toUpperCase().charCodeAt(0);
+  const key=code==='Space'?' ':['Escape','Tab','Enter'].includes(code)?code:code.slice(-1).toLowerCase();
+  const windowsVirtualKeyCode=code==='Escape'?27:code==='Tab'?9:code==='Enter'?13:key.toUpperCase().charCodeAt(0);
   await page('Input.dispatchKeyEvent',{type:'rawKeyDown',key,code,windowsVirtualKeyCode});
   if(ticks)await advance(ticks);
   await page('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode});
+}
+
+// FIELD_CONVOY=1: check the other signed-order entry without sim hooks.
+async function convoy(width,height,hud,shot){
+  const state=()=>evaluate(()=>{
+    const get=id=>document.querySelector('#c1-'+id);
+    const shown=el=>!!el?.checkVisibility({visibilityProperty:true});
+    const txt=id=>shown(get(id))?get(id).innerText.replace(/\s/g,''):'';
+    return {planning:get('orders').classList.contains('planning'),roster:shown(get('orders')),
+      names:['member-yu','member-shen'].map(txt),selected:['member-yu','member-shen'].map(id=>get(id).ariaPressed),
+      preview:txt('preview'),reason:txt('validation'),details:txt('details'),disabled:get('execute').disabled,
+      time:txt('time'),gun:txt('gun'),action:txt('action'),body:document.body.innerText};
+  });
+  await click('#c1-convoy');await evaluate(waitForScene);await advance(0);
+  const initial=await state();assert.ok(!initial.roster);assert.doesNotMatch(initial.body,/张伯|沈岚|俞平/);
+  await key('Escape');await click('#c1-stop');assert.match((await state()).details,/确认收队/);
+  await click('#c1-stop');await hud({result:/已收队/});assert.match((await state()).details,/交接0人/);
+  await click('#c1-restart');await advance(0);await hud({time:/06:00/,gun:/步枪24/});
+  await key('KeyW',45);await key('KeyE',1);await key('KeyW',32);await key('KeyA',19);
+  assert.match((await state()).action,/接应俞平/);assert.ok(!(await state()).roster);
+  await key('KeyE',1);assert.match((await state()).names[0],/原地等候/);assert.equal((await state()).names[1],'');
+  await key('KeyW',41);await key('KeyD',35);await hud({action:/接应沈岚/});await key('KeyE',1);
+  await key('KeyD',11);await hud({action:/背起张伯/});await shot('team');
+  const before=await state(),canvas=await evaluate(point,'#c1-scene canvas',.42,.44);
+  await mouse('mousePressed',canvas);await key('Tab');await mouse('mouseReleased',canvas);
+  await advance(90);const frozen=await state();assert.ok(frozen.planning);assert.equal(frozen.time,before.time);
+  assert.equal(frozen.gun,before.gun);assert.deepEqual(frozen.selected,['true','true']);
+  await click('#c1-member-yu');assert.deepEqual((await state()).selected,['true','false']);
+  const ring=await evaluate(()=>{
+    const el=document.querySelector('.order-ring[data-member=shen]');
+    const b=el.getBoundingClientRect();if(!b.width)throw Error('missing visible medic ring');
+    return {x:b.x+b.width/2,y:b.y+b.height/2-15};
+  });
+  await mouse('mousePressed',ring);await mouse('mouseReleased',ring);
+  assert.deepEqual((await state()).selected,['false','true']);
+  // With the camera centred on the operator the bed is 1.65 m east of the floor anchor.
+  const bed={x:width/2+1.65*width/(2*Math.min(10.9,6.3*width/height)),y:height/2};
+  await mouse('mousePressed',bed);await mouse('mouseReleased',bed);
+  const invalid=await state();assert.match(invalid.reason,/不可通行/);assert.ok(invalid.disabled);
+  await key('Enter');assert.ok((await state()).planning);await shot('blocked');
+  await click('#c1-all');await key('KeyT');assert.match((await state()).preview,/俞平、沈岚.*街角/);
+  await key('Escape');await advance(0);await advance(1);assert.ok((await state()).names.every(n=>n.includes('等候')));
+  await key('KeyV');const target=await evaluate(point,'#c1-scene canvas',.40,.50);
+  for(const type of ['mousePressed','mouseReleased'])await page('Input.dispatchMouseEvent',{type,...target,button:'right',buttons:type==='mousePressed'?2:0,clickCount:1});
+  assert.match((await state()).reason,/可执行/);await click('#c1-cancel');await advance(0);
+  await key('KeyZ',1);assert.ok((await state()).names.every(n=>/跟随|追赶/.test(n)));
+  await key('KeyX',1);assert.ok((await state()).names.every(n=>n.includes('等候')));
+  await key('KeyC',1);assert.ok((await state()).names.some(n=>n.includes('靠拢')));
+  await key('Tab');await key('KeyT');
+  const {targetInfo}=await page('Target.getTargetInfo');
+  const {targetId}=await send('Target.createTarget',{url:'about:blank',browserContextId:targetInfo.browserContextId});
+  await send('Target.activateTarget',{targetId});
+  await evaluate(async()=>{if(!document.querySelector('#c1-overlay').hidden)return;
+    await new Promise((resolve,reject)=>{
+      const watcher=new MutationObserver(()=>{if(!document.querySelector('#c1-overlay').hidden){watcher.disconnect();clearTimeout(timer);resolve();}});
+      const timer=setTimeout(()=>reject(Error('Switching tabs did not pause the field')),5000);
+      watcher.observe(document.querySelector('#c1-overlay'),{attributes:true});
+    });
+  });
+  await send('Target.closeTarget',{targetId});await page('Page.bringToFront');
+  await hud({result:/行动暂停/,gun:/步枪24/});assert.ok(!(await state()).planning);
+  await click('#c1-resume');await advance(0);await advance(10);await hud({gun:/步枪24/});
+  await key('Escape');await click('#c1-restart');await advance(0);assert.ok(!(await state()).roster);
+  // No gunfire. Stagger the two walkers by 90 ticks, then bring the patient out.
+  await advance(1);await key('KeyW',45);await key('KeyE',1);await key('KeyW',32);await key('KeyA',19);
+  await key('KeyE',1);await key('KeyW',41);await key('KeyD',35);await key('KeyE',1);
+  await key('KeyD',11);await key('KeyE',1);await hud({health:/背负/,gun:/手枪10/});
+  await click('#c1-member-yu');await click('#c1-send-relay');await shot('dispatch');
+  assert.match((await state()).preview,/^俞平.*街角/);await click('#c1-execute');await advance(0);await advance(90);
+  const first=await state();assert.match(first.names[0],/前往/);assert.match(first.names[1],/等候/);
+  await click('#c1-member-shen');await key('KeyT');await key('Enter');await advance(0);await advance(1);
+  await key('KeyA',69);await key('KeyS',62);await shot('crossing');await key('KeyD',28);
+  await key('KeyS',115);await key('KeyA',88);await hud({action:/交接/});
+  assert.ok((await state()).names.every(n=>n.includes('已到街角')));await key('KeyE',1);
+  await hud({result:/街角交接完成/});const end=await state();assert.match(end.details,/交接3人.*尚未登机/);
+  assert.match(end.details,/用弹.*0发.*0次/);assert.match(end.details,/俞平.*出门.*沈岚.*出门/);
+  await shot('convoy-result');await click('#c1-leave');
 }
 
 async function review(width,height){
@@ -185,6 +262,14 @@ async function review(width,height){
   }
   await click('#c1-accept');await click('#c1-confirm');
   const order=await read('order');assert.match(order,/北街诊所.*地面接近/);
+  if(process.env.FIELD_CONVOY==='1') {
+    await convoy(width,height,hud,shot);
+    assert.equal(await read('order'),order,'same signed order after convoy');
+    assert.deepEqual(errors,[]);
+    await send('Target.disposeBrowserContext',{browserContextId});
+    console.log(size,'convoy: keyboard, selection, boundaries, crossing, roster, exit, isolation',shots.length);
+    return;
+  }
   await click('#c1-field');await evaluate(waitForScene);await advance(0);
   const initial={time:/^06:00$/,gun:/步枪24\/48/,uav:/待命.*2架次/,health:/120\/120单兵/,light:/直晒/};
   await hud(initial);await shot('initial');

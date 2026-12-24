@@ -23,9 +23,9 @@ const place=(o:T.Object3D,p:Point,height=.018)=>o.position.set(p.x,height,p.z);
 const clamp=T.MathUtils.clamp;
 
 export async function stage(host:HTMLElement,enemyCount:number) {
-  const files=import.meta.glob('../../art/review/chapter/{clinic,operator,walker,patient,drone}.glb',{query:'?url',import:'default',eager:true}) as Record<string,string>;
+  const files=import.meta.glob('../../art/review/chapter/{clinic,operator,walker,patient,drone,escort}.glb',{query:'?url',import:'default',eager:true}) as Record<string,string>;
   const loader=new GLTFLoader();
-  const [hall,soldier,pedestrian,civilian,uav]=await Promise.all(['clinic','operator','walker','patient','drone'].map(async id=>{
+  const [hall,soldier,pedestrian,civilian,uav,escort]=await Promise.all(['clinic','operator','walker','patient','drone','escort'].map(async id=>{
     const url=files[`../../art/review/chapter/${id}.glb`];
     if(!url) throw Error(`缺少 ${id}.glb`);
     const {scene}=await loader.loadAsync(url);
@@ -35,6 +35,12 @@ export async function stage(host:HTMLElement,enemyCount:number) {
     return scene;
   }));
   const hero=rig(soldier),patient=rig(civilian);
+  function local(id:'yu'|'shen') {
+    const root=need(escort,id),part=(suffix:string)=>need(root,id+suffix);
+    root.visible=false;
+    return {root,torso:part('Torso'),armL:part('ArmL'),armR:part('ArmR'),legL:part('LegL'),legR:part('LegR')};
+  }
+  const locals={yu:local('yu'),shen:local('shen')};
   const mobs=Array.from({length:enemyCount},()=>rig(pedestrian.clone()));
   const model=(name:string)=>need(hall,name);
   const roof=model('roof'),south=model('wallSouth'),divider=model('divider'),cabinet=model('cabinet');
@@ -70,8 +76,8 @@ export async function stage(host:HTMLElement,enemyCount:number) {
     new T.LineBasicMaterial({color:0xffe3a0,transparent:true,opacity:.9}));
   line.frustumCulled=false;
   const flash=new T.PointLight(0xffb956,0,3);
-  world.add(hall,soldier,...mobs.map(m=>m.root),civilian,uav,ambient,sun,edge,team,transfer,assist,line,flash);
-  const ray=new T.Raycaster(),ground=new T.Plane(new T.Vector3(0,1,0),-.9);
+  world.add(hall,soldier,...mobs.map(m=>m.root),civilian,uav,escort,ambient,sun,edge,team,transfer,assist,line,flash);
+  const ray=new T.Raycaster(),ground=new T.Plane(new T.Vector3(0,1,0),-.9),floor=new T.Plane(new T.Vector3(0,1,0),0);
   let zoom=1;
   function size() {
     const w=host.clientWidth,h=host.clientHeight;
@@ -84,9 +90,9 @@ export async function stage(host:HTMLElement,enemyCount:number) {
     const p=new T.Vector3(at.x,h,at.z).project(camera);
     return {x:(p.x+1)*canvas.clientWidth/2,y:(1-p.y)*canvas.clientHeight/2};
   }
-  function aim(x:number,y:number):Point {
+  function aim(x:number,y:number,groundOnly=false):Point {
     ray.setFromCamera(new T.Vector2(x/canvas.clientWidth*2-1,1-y/canvas.clientHeight*2),camera);
-    const p=ray.ray.intersectPlane(ground,new T.Vector3())!;
+    const p=ray.ray.intersectPlane(groundOnly?floor:ground,new T.Vector3())!;
     return {x:p.x,z:p.z};
   }
   function draw(g:ClinicRun) {
@@ -105,7 +111,7 @@ export async function stage(host:HTMLElement,enemyCount:number) {
     front.scale.y=inside?.23:1; rear.scale.y=g.at.z<-4.8?.32:1;
     lobby.visible=cut && !g.explored.lobby; ward.visible=cut && !g.explored.ward;
     bench.visible=!lobby.visible; cabinet.visible=!ward.visible;
-    bed.visible=g.seen;
+    bed.visible=g.seen || (g.explored.ward && g.convoy.people.some(p=>p.id==='shen' && p.seen));
     const scan=g.drone.phase==='scan';
     const pulse=g.flash && g.tick-g.flash.tick<15?g.flash:undefined;
     ripple.visible=!!pulse || scan;
@@ -128,8 +134,22 @@ export async function stage(host:HTMLElement,enemyCount:number) {
     else hero.armL.rotation.set(0,0,0);
     hero.armR.rotation.x=strike?-.65+1.5*Math.sin((g.tick-g.flash!.tick)*.18):g.combat.reload?.66:recently?-.12:0;
     place(team,g.at,.046);team.rotation.z=-g.yaw+Math.PI/2;
-    transfer.visible=g.carrying;
-    assist.visible=!g.carrying && g.seen && g.visible(g.patient);
+    transfer.visible=g.carrying || g.convoy.enabled;
+    assist.visible=!g.convoy.patientAt && !g.carrying && g.seen && g.visible(g.patient);
+    for(const person of g.convoy.people) {
+      const actor=locals[person.id],healing=person.id==='shen' && !!g.convoy.aid.target;
+      actor.root.visible=person.seen && !person.arrived && g.visible(person.at);
+      if(!actor.root.visible) continue;
+      const stride=person.moving?Math.sin(t*(person.evading?16:11))*.48:0;
+      const recipient=g.convoy.aid.target==='yu'?g.convoy.people.find(p=>p.id==='yu')!.at:g.at;
+      const yaw=healing?Math.atan2(recipient.x-person.at.x,recipient.z-person.at.z):person.yaw;
+      place(actor.root,person.at,person.hp?.02+Math.abs(stride)*.05:.25);
+      actor.root.rotation.set(person.hp?0:-Math.PI/2,yaw,0,'YXZ');
+      actor.legL.rotation.x=stride;actor.legR.rotation.x=-stride;
+      actor.armL.rotation.x=healing?-1.15:-stride*.74;
+      actor.armR.rotation.x=healing?-.96:stride*.74;
+      actor.torso.rotation.x=healing?.34:person.evading?.26:.035;
+    }
     place(assist,g.patient,.04);
     if(g.carrying) {
       if(civilian.parent!==mount) mount.add(civilian);

@@ -8,6 +8,17 @@
 #c1-hud.hurt{box-shadow:inset 0 0 100px #c1311b9e}
 #c1-hud[inert] :is(#c1-tags,#c1-aim,.field-context,#c1-orders){visibility:hidden}
 #c1-hud[inert] button{pointer-events:none}
+#c1-fieldview.tactical #c1-scene canvas{cursor:crosshair}
+#c1-fieldview.tactical :is(.field-context,#c1-aim,#c1-tags){visibility:hidden}
+#c1-fieldview.commanding .field-context{position:relative;bottom:58px;max-width:41vw}
+#c1-fieldview.commanding .field-context>div{font-size:14px;padding:6px 12px}
+#c1-tags .friend{color:var(--mint);border-bottom:1px solid currentColor}
+#c1-details .roster{padding:10px 14px;background:#092022;color:#c8ebe1;line-height:1.75;margin:10px 0}
+#c1-fieldview #c1-stop{color:var(--amber);margin-top:14px;font-size:14px}
+#c1-overlay .field-choices{margin-top:14px}
+#c1-overlay:has(.roster)>div{padding:18px 26px;width:min(560px,94vw)}
+#c1-overlay:has(.roster) dl{margin:10px 0;padding:10px 0;gap:6px 18px}
+#c1-overlay:has(.roster) #c1-stop{margin-top:0}
 #c1-fieldview :is(button,small){font:inherit;letter-spacing:.02em}
 #c1-fieldview button{color:#e4f1eb;cursor:pointer;background:var(--field);padding:10px 16px;border:1px solid #91b6b5a6;pointer-events:auto;border-radius:2px;line-height:1.4}
 #c1-fieldview button:hover,#c1-fieldview button:focus-visible{border-color:var(--amber);color:var(--amber);outline:none}

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 const exe=process.argv[2] || ['C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','/usr/bin/chromium','/usr/bin/google-chrome'].find(p=>existsSync(p));
 assert.ok(exe,'Specify a local Chromium executable');
 const html=readFileSync('dist/index.html','utf8');
-assert.equal(html.match(/;base64,Z2xURg/g)?.length,18,'seven yard + six Salt Bay + five clinic review GLBs');
+assert.equal(html.match(/;base64,Z2xURg/g)?.length,19,'seven yard + six Salt Bay + six clinic review GLBs');
 const out=resolve('art/source/checks');mkdirSync(out,{recursive:true});
 // Supply a deterministic frame clock, but run the unmodified production module, renderer and input handlers.
 function bench(record) {
