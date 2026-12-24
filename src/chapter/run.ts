@@ -31,6 +31,15 @@ const phases={ready:'待命',out:'飞往',scan:'观察',back:'返航'};
 const maps:Record<string,Input>={KeyQ:{swap:true},KeyR:{reload:true},KeyE:{interact:true},KeyF:{lower:true},KeyG:{drone:'north'},KeyH:{drone:'porch'}};
 const text=(element:HTMLElement,value:string)=>{if(element.textContent!==value) element.textContent=value;};
 
+function departureAdvice(check:NonNullable<ClinicRun['departureCheck']>) {
+  const advice=check.meet.map(p=>`${p.name}在${p.place}，需靠近按 E 接应。`);
+  if(check.direct.length)advice.push(`${check.direct.join('、')}可用 T 指挥登机。`);
+  if(check.carry)advice.push('张伯需亲自搬运。');
+  if(check.waiting)advice.push('请让出踏板，等队尾登机。');
+  if(check.unverified)advice.push('可返回诊所核实其余线索。');
+  return advice.join('\n');
+}
+
 export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=false) {
   const root=document.createElement('section');root.id='c1-fieldview';
   root.innerHTML=`<div id="c1-scene"></div><div id="c1-loading">正在载入北街诊所…</div>${hud}`;
@@ -72,13 +81,16 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
   function paint() {
     view.draw(g);
     const d=g.drone,light=clinicLight(g.at),c=g.combat,ammo=c[c.weapon];
-    const clock=daylight(g.tick),hover=d.phase==='scan';
+    const clock=daylight(g.tick),hover=d.phase==='scan',air=g.air;
+    const showTime=air && !g.end && !air.drop && (g.atHatch || clock.remaining<=2*duration/hz);
+    const afterHandoff=air && !air.lift && !g.end && !!g.convoy.patientAt;
+    const check=showTime || afterHandoff?g.departureCheck:undefined;
+    const revisit=afterHandoff && !!(check?.meet.length || check?.unverified);
     text($('time'),clock.time);text($('light'),`${names[light]}　/　${sunset} 日落`);
-    if(g.air) {
-      const check=!g.end && !g.air.drop && (g.atHatch || clock.remaining<=2*duration/hz)?g.departureCheck:undefined;
+    if(air) {
       // Opening the review itself costs a step. Before then show time, not a promise to make the flight.
-      const late=!g.air.ready && check?.canFinish===false;
-      text($('window'),check?`${late?'来不及飞离 · 剩':'距日落'} ${seconds(check.remainingTicks)} 实秒`:'');
+      const late=!air.ready && check?.canFinish===false;
+      text($('window'),showTime && check?`${late?'来不及飞离 · 剩':'距日落'} ${seconds(check.remainingTicks)} 实秒`:'');
       $('window').classList.toggle('late',late);
     }
     text($('mission'),g.end==='relay'?'张伯已在街角交接':g.carrying?'把张伯送到西南街角':g.seen?'接应行动不便的张伯':'查明诊所里还有谁');
@@ -89,12 +101,26 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
       root.classList.toggle('commanding',met);
       orders.paint(team);
       const lead=team.find(p=>p.seen && !p.joined && g.visible(p.at));
-      const air=g.air;
-      const task=g.carrying?(air?'背张伯到河堤西侧舱门':'把张伯送到街角'):lead?`接应${lead.name}`:g.convoy.patientAt?(air?'核对名单，决定是否折返':'核对仍在现场的人'):g.seen?'安排过街，再转移张伯':met?'查找内间的灯光':'核实诊所求救信号';
+      let task=g.carrying?(air?'背张伯到河堤西侧舱门':'把张伯送到街角'):lead?`接应${lead.name}`:g.convoy.patientAt?'核对仍在现场的人':g.seen?'安排过街，再转移张伯':met?'查找内间的灯光':'核实诊所求救信号';
+      let hint=active.length?'T 登机 / Tab 指挥':'西侧踏板按 E';
+      if(afterHandoff && check) {
+        const visible=(g.pendingContact ?? lead)?.name;
+        const missing=check.meet.find(p=>p.name===visible) ?? check.meet[0];
+        if(missing) {
+          task=`${missing.name} · ${missing.place}待接应`;
+          hint=rear?task:'靠近按 E 接应';
+        } else if(check.waiting) {
+          task='等待队尾登机';hint='请让出踏板';
+        } else if(check.direct.length) {
+          task=`${check.direct.join('、')} · 未登机`;
+        } else if(check.unverified) {
+          task='诊所仍有线索未核实';hint='可返回诊所';
+        } else task='核对名单，确认起飞';
+      }
       const heading=rear?`${rear.name} · ${rear.evading?'需要掩护':rear.status.split(' · ')[0]}`:task;
       const phase=air?.drop?'空投中 · 西南降落点':air?.lift?'关舱离场 · '+Math.floor(100*air.lift/duration)+'%':undefined;
       text($('mission'),g.end?'本次演练已结束':phase??heading);
-      text($('next'),air?(air.drop?'北街诊所 · 昨日 17:26 有人举灯':`已登机 ${air.passengerCount} 人 · ${air.lift?'飞离后核算':active.length?'T 登机 / Tab 指挥':'西侧踏板按 E'}`):`街角已交接 ${g.convoy.count} 人 · ${active.length?'Tab 指挥 / T 去街角':met?'Esc 核对名单':'靠近当事人按 E'}`);
+      text($('next'),air?(air.drop?'北街诊所 · 昨日 17:26 有人举灯':`已登机 ${air.passengerCount} 人 · ${air.lift?'飞离后核算':hint}`):`街角已交接 ${g.convoy.count} 人 · ${active.length?'Tab 指挥 / T 去街角':met?'Esc 核对名单':'靠近当事人按 E'}`);
       root.classList.toggle('in-flight',!!phase);
       if(rear)tag(tagList.length-1,rear.at,`${rear.name} · ${Math.ceil(distance(g.at,rear.at))} m`,'warn',1.92,!g.visible(rear.at),true);
       else tagList[tagList.length-1].hidden=true;
@@ -114,11 +140,13 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
     g.enemies.forEach((e,i)=>tag(i,e.at,e.alert.intent==='chase'?`${reaction[e.alert.level]} · 追击`:
       e.alert.intent==='investigate'?'循声调查':e.alert.intent==='search'?'搜索':reaction[e.alert.level],
       e.alert.level>=2?'warn':'quiet',e.alert.level===0?1.48:2.02,e.hp>0 && g.visible(e.at)));
-    const toHeli=g.air && (g.carrying || !!g.convoy.patientAt || distance(g.at,apronPoints.step)<5);
-    const focus=toHeli?apronPoints.step:g.carrying?relay:g.seen?g.patient:g.at.z<0?thresholds.rear:thresholds.front;
-    const label=toHeli?'西侧舱门':g.carrying?'街角接力':g.seen?'张伯':focus===thresholds.rear?'后门':'正门';
+    // On a return trip, guide to a public entrance, not a person's coordinates behind a wall.
+    const toHeli=air && !revisit && (g.carrying || !!g.convoy.patientAt || distance(g.at,apronPoints.step)<5);
+    const toPatient=g.seen && !g.convoy.patientAt;
+    const focus=toHeli?apronPoints.step:g.carrying?relay:toPatient?g.patient:g.at.z<0?thresholds.rear:thresholds.front;
+    const label=toHeli?'西侧舱门':g.carrying?'街角接力':toPatient?'张伯':focus===thresholds.rear?'后门':'正门';
     tag(g.enemies.length,focus,`${label}  ${Math.ceil(distance(focus,g.at))} m`,'waypoint',.5,
-      toHeli?!g.atHatch:!g.convoy.patientAt && (g.carrying || (g.seen ? !g.canLift : !g.nearDoor && light!=='inside')),true);
+      toHeli?!g.atHatch:g.carrying || (toPatient?!g.canLift:(revisit || !g.convoy.patientAt) && !g.nearDoor && light!=='inside'),true);
   }
   function flush() {
     keys.clear();shot=swing=false;tap={};acc=0;last=undefined;cursor=undefined;
@@ -131,10 +159,9 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
       canvas.focus({preventScroll:true});return;
     }
     const ended=g.end,air=g.air,check=air?.review && !lost?g.departureCheck:undefined;
-    text($('resume'),check?'取消 · 继续搜索':'继续行动');
+    text($('resume'),check?'取消 · 返回现场':'继续行动');
     if(check) {
-      const {boarded,outside,waiting,unverified,remainingTicks,canFinish}=check;
-      const advice=waiting?'取消后请让出踏板，等队尾登机。':outside?'取消后可指挥步行者登机，伤员需亲自搬运。':unverified?'可取消，返回诊所核实线索。':'';
+      const {boarded,outside,waiting,remainingTicks,canFinish}=check;
       text($('result'),'离场前核对 · 河堤待命机');
       $('details').innerHTML=`<div class="flight-summary"><b>已登机 ${boarded} 人</b>
         <span class="${outside?'pending':''}">已接应未登机 ${outside} 人 · 其中排队 ${waiting} 人</span></div>
@@ -143,9 +170,10 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
           <b>距日落 ${seconds(remainingTicks)} 实秒　/　飞离需 ${seconds(duration)} 实秒</b>
           <div>${canFinish?`须在 ${sunset} 前飞离，压线不计撤离。`:`来不及在 ${sunset} 前飞离，即使起飞也不计撤离。`}</div>
         </div>
-        <p>确认后立即关舱，不再接人。${advice}</p>
+        <p>确认后立即关舱，不再接人。</p><p id="c1-advice"></p>
         <small>Esc / 空格 取消　·　Tab 切换　·　Enter 选择</small>`;
       el('.roster').innerText=g.ledger.join('\n');
+      text($('advice'),departureAdvice(check));
       const depart=document.createElement('button');depart.id='c1-depart';
       depart.textContent=boarded?`确认起飞 · ${boarded} 人`:'确认空载离场';
       depart.setAttribute('aria-describedby','c1-deadline');
@@ -175,7 +203,7 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
         const tally=document.createElement('div');tally.className='flight-summary';
         tally.innerHTML=`<b>已登机 ${air.passengerCount} 人</b><span>已撤离 ${air.evacuated} 人</span>`;
         $('details').prepend(tally);
-        if(!ended)el('#c1-details p').textContent=air.lift?'已关舱，继续飞离后再核算。':'T 指派步行者去河堤登机，Tab 单独指挥。背伤员到西侧踏板按 E，空手再按 E 核对名单。可折返，确认起飞后不再接人。';
+        if(!ended)el('#c1-details p').textContent=air.lift?'已关舱，继续飞离后再核算。':'靠近按 E 接应，T 指挥已接应的步行者登机，Tab 单独指挥。背伤员到西侧踏板按 E，空手按 E 核对名单。确认起飞后不再接人。';
       } else if(!ended) {
         const help=el('#c1-details p');
         help.textContent='E 接应后原地等候。Z 跟随，X 等候，C 靠拢，V 点地，T 前往街角。Tab 单独指挥；让出门洞，掩护队尾。';

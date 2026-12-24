@@ -19,6 +19,7 @@
 #c1-overlay #c1-deadline b,#c1-hud #c1-window{font-variant-numeric:tabular-nums}
 #c1-overlay #c1-deadline.late{background:#492a25;color:#ffdece;border-color:#ff9275}
 #c1-hud #c1-window.late{color:#ffab93;font-weight:bold}
+#c1-overlay #c1-advice:not(:empty){margin-top:6px;white-space:pre-line;color:var(--amber);line-height:1.55}
 #c1-overlay #c1-details>small{margin-top:10px}
 #c1-overlay:has(#c1-depart) .field-choices{justify-content:space-between}
 #c1-overlay .field-choices button:focus-visible{outline:2px solid #fff8db;outline-offset:3px}
