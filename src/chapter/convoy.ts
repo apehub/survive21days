@@ -7,6 +7,10 @@ import {distance,type Walker} from './pursuit';
 
 export const streetRelay:Point={x:-7,z:10};
 export const inField=(p:Resident)=>p.joined && p.hp>0 && !p.arrived;
+export const needsContact=(p:Resident)=>p.seen && !p.joined && p.hp>0 && !p.arrived;
+export function residentPlace({at}:Resident) {
+  return at.z>12?'河堤':clinicLight(at)==='inside'?(at.z>.8?'前厅':'内间'):at.z>5?'南街':'外巷';
+}
 type Operator={at:Point;hp:number;moving:boolean;doors:Doors;tick:number;enemies:Walker[]};
 type Sound={at:Point;power:number;radius:number};
 function events() {return {joined:0,steps:0,exit:0,wounded:0,lost:0,arrived:0};}
@@ -24,7 +28,7 @@ export class Convoy {
   get count(){return Number(!!this.patientAt)+this.people.filter(p=>p.arrived).length;}
   get resolved(){return !!this.patientAt && this.people.every(p=>p.arrived || !p.hp);}
   near(at:Point,doors:Doors) {
-    return this.people.filter(p=>p.seen && !p.joined && p.hp>0 && distance(at,p.at)<=1.35 && clinicSight(at,p.at,doors))
+    return this.people.filter(p=>needsContact(p) && distance(at,p.at)<=1.35 && clinicSight(at,p.at,doors))
       .sort((a,b)=>distance(at,a.at)-distance(at,b.at))[0];
   }
   contact(p:Resident,tick:number) {
@@ -95,9 +99,8 @@ export class Convoy {
     if(this.air) {
       const status=this.air.clear?'已撤离':'已登机，待确认';
       const entries=this.people.filter(p=>p.seen).map(p=>{
-        const place=p.at.z>12?'河堤':clinicLight(p.at)==='inside'?(p.at.z>.8?'前厅':'内间'):p.at.z>5?'南街':'外巷';
         const state=p.arrived?status:!p.hp?'倒下':p.joined?'未登机':'目击，未接应';
-        return `${p.name} · ${state}${p.arrived?'':' / '+place}${this.waiting(p)?' · 排队中':''}`;
+        return `${p.name} · ${state}${p.arrived?'':' / '+residentPlace(p)}${this.waiting(p)?' · 排队中':''}`;
       });
       if(patientSeen) {
         const site=patient && !this.patientAt?` / ${patient.z>12?'河堤':clinicLight(patient)==='inside'?'诊所':'街道'}`:'';

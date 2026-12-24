@@ -2,7 +2,7 @@ import {apronPoints,clinicLight,clinicPass,clinicPoints,clinicSight,thresholds,t
 import {duration,onStep} from './airlift';
 import {operation,dayLimit,type Approach} from './mission';
 import {distance,heading,pursueGroup,walker} from './pursuit';
-import {Convoy,inField,streetRelay} from './convoy';
+import {Convoy,inField,needsContact,residentPlace,streetRelay} from './convoy';
 import type {Directive} from './escort';
 import {createCombat,stepCombat} from './combat';
 import {createDrone,stepDrone} from './drone';
@@ -48,10 +48,14 @@ export class ClinicRun {
     const {air,convoy}=this;
     if(!air)return undefined;
     const remainingTicks=Math.max(0,dayLimit-this.tick);
+    const active=convoy.people.filter(inField);
+    const meet=convoy.people.filter(needsContact).map(p=>Object.freeze({name:p.name,place:residentPlace(p)}));
+    const direct=air.lift || this.end?[]:active.filter(p=>p.seen && !convoy.waiting(p)).map(p=>p.name);
     return Object.freeze({
       boarded:air.passengerCount,
-      outside:convoy.people.filter(inField).length+Number(!!this.report.firstLift && !convoy.patientAt),
-      waiting:convoy.people.filter(p=>convoy.waiting(p)).length,
+      outside:active.length+Number(!!this.report.firstLift && !convoy.patientAt),
+      waiting:active.filter(p=>convoy.waiting(p)).length,
+      meet:Object.freeze(meet),direct:Object.freeze(direct),carry:this.seen && !convoy.patientAt,
       unverified:convoy.unverified(this.seen),
       remainingTicks,
       // Confirmation counts as the first lift step. Sunset takes priority over the last.
@@ -72,7 +76,6 @@ export class ClinicRun {
       if(this.air.lift)return '舱门已锁 · 正在飞离';
       if(this.atHatch)return this.carrying?'E  将张伯交给机组':'E  核对登机名单 · 决定是否离场';
       if(distance(this.at,apronPoints.step)<2)return '靠近西侧踏板';
-      if(this.convoy.patientAt && !this.pendingContact && !this.nearDoor)return '返回侧门按 E 核对离场，或继续搜索';
     }
     if(this.canRelay) return 'E  在街角交接';
     const contact=this.pendingContact;
@@ -82,8 +85,10 @@ export class ClinicRun {
     if(gate) return `E  ${this.doors[gate]?'关':'开'}${names[gate]}`;
     if(this.carrying) return 'F  放下伤员 · 负重步伐会惊动近处';
     if(!this.air && this.convoy.patientAt) return '查找队尾 · Esc 核对交接并收队';
-    const lead=this.convoy.people.find(p=>p.seen && !p.joined && this.visible(p.at));
+    const lead=this.convoy.people.find(p=>needsContact(p) && this.visible(p.at)) ??
+      (this.air && this.convoy.patientAt?this.convoy.people.find(needsContact):undefined);
     if(lead)return `靠近${lead.name} · E 接应`;
+    if(this.air && this.convoy.patientAt)return '返回侧门按 E 核对离场';
     if(this.seen) return '靠近伤员 · E 背起';
     if(clinicLight(this.at)==='inside') return this.at.z>.8?'前厅 · 从左侧缺口深入':'查找呼救者 · 注意药柜背面';
     return 'WASD 移动　靠近入口按 E';
@@ -256,7 +261,7 @@ export class ClinicRun {
     if(handoff) {
       if(!air || air.board('zhang',this.at,this.doors,this.tick)) {
         group.patientAt=this.tick;this.carrying=false;
-        this.tell(air?'张伯已登机 · 可折返接应，或按 E 核对名单':'张伯已在街角交接 · 还可折返接应',3);
+        this.tell(air?'张伯已登机 · 按 E 核对名单':'张伯已在街角交接 · 还可折返接应',3);
       } else this.tell('机组正在接人 · 稍后再按 E',3);
     }
     if(group.enabled) {
