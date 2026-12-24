@@ -86,19 +86,22 @@ export class Convoy {
     if(this.aid.treated)result.push(`沈岚处理伤情 +${this.aid.treated} · 剩余 ${this.aid.packs} 包`);
     return result;
   }
+  unverified(patientSeen:boolean){return !patientSeen || this.people.some(p=>!p.seen);}
+  // A lethal hit can follow lineUp on the same step that opens the review.
+  waiting(p:Resident){return inField(p) && !!this.air?.queued(p.id);}
   ledger(patientSeen:boolean,lifted:boolean,patient?:Point) {
     if(this.air) {
       const status=this.air.clear?'已撤离':'已登机，待确认';
       const entries=this.people.filter(p=>p.seen).map(p=>{
         const place=p.at.z>12?'河堤':clinicLight(p.at)==='inside'?(p.at.z>.8?'前厅':'内间'):p.at.z>5?'南街':'外巷';
         const state=p.arrived?status:!p.hp?'倒下':p.joined?'未登机':'目击，未接应';
-        return `${p.name} · ${state}${p.arrived?'':' / '+place}`;
+        return `${p.name} · ${state}${p.arrived?'':' / '+place}${this.waiting(p)?' · 排队中':''}`;
       });
       if(patientSeen) {
         const site=patient && !this.patientAt?` / ${patient.z>12?'河堤':clinicLight(patient)==='inside'?'诊所':'街道'}`:'';
         entries.push(`张伯 · ${this.patientAt?status:lifted?'已接应，未登机':'目击，未接应'}${site}`);
       }
-      if(!patientSeen || this.people.some(p=>!p.seen))entries.push('其余线索未核实');
+      if(this.unverified(patientSeen))entries.push('其余线索未核实');
       return entries;
     }
     const entries=this.people.map(p=>!p.seen?'':`${p.name} · ${p.arrived?'街角已交接':!p.hp?'倒下':p.joined?'已接应，未到街角':'目击，未接应'}`);

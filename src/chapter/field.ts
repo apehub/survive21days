@@ -1,5 +1,5 @@
 import {apronPoints,clinicLight,clinicPass,clinicPoints,clinicSight,thresholds,type Doors,type Point} from './clinic';
-import {onStep} from './airlift';
+import {duration,onStep} from './airlift';
 import {operation,dayLimit,type Approach} from './mission';
 import {distance,heading,pursueGroup,walker} from './pursuit';
 import {Convoy,inField,streetRelay} from './convoy';
@@ -44,6 +44,20 @@ export class ClinicRun {
     return p && (!this.canLift || distance(this.at,p.at)<distance(this.at,this.patient))?p:undefined;
   }
   get ledger() {return this.convoy.ledger(this.seen,!!this.report.firstLift,this.patient);}
+  get departureCheck() {
+    const {air,convoy}=this;
+    if(!air)return undefined;
+    const remainingTicks=Math.max(0,dayLimit-this.tick);
+    return Object.freeze({
+      boarded:air.passengerCount,
+      outside:convoy.people.filter(inField).length+Number(!!this.report.firstLift && !convoy.patientAt),
+      waiting:convoy.people.filter(p=>convoy.waiting(p)).length,
+      unverified:convoy.unverified(this.seen),
+      remainingTicks,
+      // Confirmation counts as the first lift step. Sunset takes priority over the last.
+      canFinish:this.end?this.end==='departed':remainingTicks>duration-air.lift,
+    });
+  }
 
   visible(p:Point) { return distance(this.at,p)<=11 && clinicSight(this.at,p,this.doors); }
   get nearDoor() {

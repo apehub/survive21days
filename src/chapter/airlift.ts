@@ -24,6 +24,7 @@ export class Airlift {
   get passengerCount(){return this.tickets.length;}
   get ready(){return !this.lift && !this.drop && !this.review;}
   get waiting(){return this.queue.length;}
+  queued(id:ResidentId){return !this.lift && this.queue.includes(id);}
   get leader(){return this.queue[0];}
   get seats(){return 6;}
   descend(skip:boolean){this.drop=skip?0:Math.max(0,this.drop-1);}
