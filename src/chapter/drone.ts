@@ -4,6 +4,7 @@ import {operation} from './mission';
 const hz = operation.hz;
 const cruise = 6, hover = 1.8;
 const shut = {front:false, rear:false};
+const extended = {...shut,apron:true};
 // Only exterior observations. Even with both doors open the camera has no roster or indoor sight feed.
 const views = {
   north: {name:'北窗', window:{x:.45,z:-5}, clue:'蜂鸟 · 北窗有灯光晃动，疑似有人回应，需进屋核实。'},
@@ -14,7 +15,7 @@ export interface Drone {
   target:keyof typeof views; scanTicks:number; home:Point;
   leg:'exit'|'rise'|'cross'|'drop'|'approach';
 }
-type Command = {pilot:Point; send?:Point; recall?:boolean};
+type Command = {pilot:Point; send?:Point; recall?:boolean; apron?:boolean};
 type Report = {sound?:{at:Point; power:number; radius:number}; message?:string; clue?:string};
 
 export function createDrone():Drone {
@@ -45,7 +46,7 @@ function move(d:Drone, to:Point, height:number) {
   return false;
 }
 
-function fly(d:Drone, goal:Point) {
+function fly(d:Drone, goal:Point, apron=false) {
   switch (d.leg) {
     case 'exit': if (move(d, clearing(d.at), hover)) d.leg = 'rise'; break;
     case 'rise': if (move(d, d.at, cruise)) d.leg = 'cross'; break;
@@ -53,7 +54,7 @@ function fly(d:Drone, goal:Point) {
     case 'drop': if (move(d, d.at, hover)) d.leg = 'approach'; break;
     case 'approach':
       // If the pilot rounded a corner during descent, go over the obstruction, not through it.
-      if (clinicSight(d.at, goal, shut)) return move(d, goal, hover);
+      if (clinicSight(d.at, goal, apron?extended:shut)) return move(d, goal, hover);
       d.leg = 'exit';
   }
   return false;
@@ -65,8 +66,8 @@ function returnHome(d:Drone) {
 }
 
 // One simulation step. send/recall are one-shot commands; ignored repeat sends never replace a flight.
-export function stepDrone(d:Drone, {pilot,send,recall}:Command):Report {
-  const outside = clinicLight(pilot) !== 'inside' && clinicSight(pilot, pilot, shut);
+export function stepDrone(d:Drone, {pilot,send,recall,apron}:Command):Report {
+  const outside = clinicLight(pilot) !== 'inside' && clinicSight(pilot, pilot, apron?extended:shut);
   if (d.phase === 'ready') {
     if (!send || recall) return {};
     if (!d.left) return {message:'蜂鸟架次已用尽。'};
@@ -92,7 +93,7 @@ export function stepDrone(d:Drone, {pilot,send,recall}:Command):Report {
   }
   if (d.phase === 'back') {
     // Below the hearing threshold on return: do not drag the last heard position to the pilot.
-    if (!fly(d, d.home)) return {};
+    if (!fly(d, d.home, apron)) return {};
     d.phase = 'ready';
     d.height = 0;
     d.scanTicks = 0;
@@ -101,7 +102,7 @@ export function stepDrone(d:Drone, {pilot,send,recall}:Command):Report {
 
   const view = views[d.target];
   if (d.phase === 'out') {
-    if (!fly(d, clinicPoints[d.target])) {
+    if (!fly(d, clinicPoints[d.target], apron)) {
       if (clinicLight(d.at) === 'inside') return {}; // roof screens the sound from the floor below
       return {sound:{at:{...d.at}, power:8/hz, radius:4}};
     }

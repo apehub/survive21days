@@ -1,13 +1,19 @@
 // 盐湾诊所局部坐标，单位米；原点在屋内，+X 向东，+Z 向南。true 表示门已打开。
 export type Point = {x: number; z: number};
-export type Doors = {front: boolean; rear: boolean};
+type Gates = {front: boolean; rear: boolean};
+export type Doors = Gates & {apron?: boolean}; // 河堤是场景选项，不是第三扇门。
 export const clinicPoints = {
   south: {x: 0, z: 9}, north: {x: 3, z: -8}, bedside: {x: 2.75, z: -1.35},
   porch: {x: 0, z: 6}, street: {x: 0, z: 11},
 } satisfies Record<string, Point>;
+export const apronPoints = {
+  landing: {x: -8, z: 19}, crate: {x: -10, z: 21}, aircraft: {x: 6.5, z: 20},
+  step: {x: 5.18, z: 20}, rally: {x: 4.35, z: 20},
+} satisfies Record<string, Point>;
 
 type Box = readonly [west: number, north: number, east: number, south: number];
 const patch: Box = [-12, -12, 12, 12];
+const extended: Box = [-12, -12, 12, 28];
 const roof: Box = [-6, -5, 6, 5];
 const porch: Box = [-2, 5, 2, 7];
 const awning: Box = [-6, -7.5, 6, -5];
@@ -23,6 +29,15 @@ const fixed: Box[] = [
   [3.8, -2.2, 4.9, 0], // 临时病床
   [2, 7.15, 6, 9.2], // 街口停驶的厢车
 ];
+const withApron: Box[] = [
+  ...fixed,
+  [-10.5, 20.6, -9.5, 21.4], // 空投箱
+  [5.45, 16.7, 7.55, 26.25], // 机身；踏板在西侧，须从外面靠近
+];
+
+function obstacles(doors: Doors) {
+  return doors.apron ? withApron : fixed;
+}
 
 function contains(p: Point, [w, n, e, s]: Box, margin = 0) {
   return p.x >= w + margin && p.x <= e - margin && p.z >= n + margin && p.z <= s - margin;
@@ -57,9 +72,10 @@ function hits(a: Point, b: Point, [w, n, e, s]: Box, r: number) {
 }
 
 function clear(a: Point, b: Point, doors: Doors, r: number) {
-  if (!contains(a, patch, r) || !contains(b, patch, r)) return false;
+  const bounds = doors.apron ? extended : patch;
+  if (!contains(a, bounds, r) || !contains(b, bounds, r)) return false;
   if ((!doors.front && hits(a, b, front, r)) || (!doors.rear && hits(a, b, rear, r))) return false;
-  return !fixed.some(box => hits(a, b, box, r));
+  return !obstacles(doors).some(box => hits(a, b, box, r));
 }
 
 // Direct controls and path followers must test the same swept footprint as the route planner.
@@ -70,7 +86,7 @@ export function clinicPass(a: Point, b: Point, doors: Doors, radius = 0.35) {
 export const thresholds = {
   front: {x: (front[0] + front[2]) / 2, z: (front[1] + front[3]) / 2},
   rear: {x: (rear[0] + rear[2]) / 2, z: (rear[1] + rear[3]) / 2},
-} satisfies Record<keyof Doors, Point>;
+} satisfies Record<keyof Gates, Point>;
 
 // 目视与直射共用零半径射线；看得见不代表身体能直穿。
 export function clinicSight(a: Point, b: Point, doors: Doors): boolean {
@@ -78,7 +94,7 @@ export function clinicSight(a: Point, b: Point, doors: Doors): boolean {
 }
 
 // 静态矩形的外扩角组成小型可见图。门扇与外墙齐平，关门只需封边，不新增转角。
-// 用固定点序解同长路径；每次最多处理 2 + 4 * fixed.length 个顶点。
+// 用固定点序解同长路径；每个静态障碍至多贡献四个顶点。
 export function clinicPath(a: Point, b: Point, doors: Doors, radius = 0.35): Point[] {
   if (!(radius >= 0) || !clear(a, a, doors, radius) || !clear(b, b, doors, radius)) return [];
   const goal = {x: b.x, z: b.z};
@@ -86,7 +102,7 @@ export function clinicPath(a: Point, b: Point, doors: Doors, radius = 0.35): Poi
 
   const nodes = [a, goal];
   const offset = radius + 1e-6; // 避免转折线恰好贴在封闭边界上
-  for (const [w, n, e, s] of fixed) {
+  for (const [w, n, e, s] of obstacles(doors)) {
     for (const x of [w - offset, e + offset]) for (const z of [n - offset, s + offset]) {
       const p = {x, z};
       if (clear(p, p, doors, radius)) nodes.push(p);

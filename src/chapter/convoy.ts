@@ -1,4 +1,5 @@
 import {Aid} from './aid';
+import {Airlift} from './airlift';
 import {operation} from './mission';
 import {command,createResidents,orderError,stepEscort,type Directive,type Resident,type ResidentId} from './escort';
 import {clinicLight,clinicSight,type Doors,type Point} from './clinic';
@@ -15,7 +16,11 @@ export class Convoy {
   readonly aid=new Aid();
   readonly log:Record<ResidentId,ReturnType<typeof events>>={yu:events(),shen:events()};
   patientAt=0;
-  constructor(readonly enabled:boolean) {this.people=enabled?createResidents():[];}
+  readonly air?:Airlift;
+  constructor(readonly enabled:boolean,airborne=false) {
+    this.people=enabled?createResidents():[];
+    if(airborne)this.air=new Airlift();
+  }
   get count(){return Number(!!this.patientAt)+this.people.filter(p=>p.arrived).length;}
   get resolved(){return !!this.patientAt && this.people.every(p=>p.arrived || !p.hp);}
   near(at:Point,doors:Doors) {
@@ -29,9 +34,14 @@ export class Convoy {
   preview(d:Directive,g:Operator) {return orderError(this.people,d,g.at,g.doors);}
   advance(g:Operator,orders:readonly Directive[],sounds:Sound[]) {
     let feedback='';
-    for(const order of orders) feedback=command(this.people,order,g.at,g.doors);
+    for(const order of orders) {
+      if(this.air && !this.preview(order,g)) this.air.release(order.ids);
+      feedback=command(this.people,order,g.at,g.doors);
+    }
+    this.air?.lineUp(this.people,g.at);
     const avoiding=this.people.map(p=>p.evading);
     stepEscort(this.people,g.at,g.doors,g.enemies);
+    this.air?.describe(this.people,g.at);
     for(const [i,p] of this.people.entries()) {
       if(inField(p) && avoiding[i]!==p.evading) {
         feedback=p.evading?`${p.name}：有感染者，先躲一下！`:`${p.name}已脱险 · ${p.status}`;
@@ -54,9 +64,9 @@ export class Convoy {
   finishStep(g:Operator,interrupted:boolean) {
     let info='';
     for(const p of this.people) {
-      if(inField(p) && distance(p.at,streetRelay)<1.4) {
-        p.arrived=true;p.moving=false;p.status='街角已交接';this.log[p.id].arrived=g.tick;
-        info=p.name+'已到街角';
+      if(inField(p) && (this.air?this.air.board(p.id,p.at,g.doors,g.tick):distance(p.at,streetRelay)<1.4)) {
+        p.arrived=true;p.moving=false;p.status=this.air?'已登机':'街角已交接';this.log[p.id].arrived=g.tick;
+        info=p.name+(this.air?'已登机 · 直升机仍在待命':'已到街角');
       }
     }
     const shen=this.people.find(p=>p.id==='shen')!,yu=this.people.find(p=>p.id==='yu')!;
@@ -69,12 +79,28 @@ export class Convoy {
     const result=this.people.filter(p=>p.joined).map(p=>{
       const log=this.log[p.id];
       const crossing=log.exit?`出门 ${(log.exit/operation.hz).toFixed(1)} 秒`:'未出门';
-      return `${p.name}　${crossing} · 受伤 ${log.lost} · ${log.arrived?`到达 ${(log.arrived/operation.hz).toFixed(1)} 秒`:p.hp?'未到达':'倒下'}`;
+      const action=this.air?'登机':'到达';
+      return `${p.name}　${crossing} · 受伤 ${log.lost} · ${log.arrived?`${action} ${(log.arrived/operation.hz).toFixed(1)} 秒`:p.hp?'未'+action:'倒下'}`;
     });
+    if(this.air && this.patientAt)result.push(`张伯　背负登机 ${(this.patientAt/operation.hz).toFixed(1)} 秒`);
     if(this.aid.treated)result.push(`沈岚处理伤情 +${this.aid.treated} · 剩余 ${this.aid.packs} 包`);
     return result;
   }
-  ledger(patientSeen:boolean,lifted:boolean) {
+  ledger(patientSeen:boolean,lifted:boolean,patient?:Point) {
+    if(this.air) {
+      const status=this.air.clear?'已撤离':'已登机，待确认';
+      const entries=this.people.filter(p=>p.seen).map(p=>{
+        const place=p.at.z>12?'河堤':clinicLight(p.at)==='inside'?(p.at.z>.8?'前厅':'内间'):p.at.z>5?'南街':'外巷';
+        const state=p.arrived?status:!p.hp?'倒下':p.joined?'未登机':'目击，未接应';
+        return `${p.name} · ${state}${p.arrived?'':' / '+place}`;
+      });
+      if(patientSeen) {
+        const site=patient && !this.patientAt?` / ${patient.z>12?'河堤':clinicLight(patient)==='inside'?'诊所':'街道'}`:'';
+        entries.push(`张伯 · ${this.patientAt?status:lifted?'已接应，未登机':'目击，未接应'}${site}`);
+      }
+      if(!patientSeen || this.people.some(p=>!p.seen))entries.push('其余线索未核实');
+      return entries;
+    }
     const entries=this.people.map(p=>!p.seen?'':`${p.name} · ${p.arrived?'街角已交接':!p.hp?'倒下':p.joined?'已接应，未到街角':'目击，未接应'}`);
     if(patientSeen) entries.push(`张伯 · ${this.patientAt?'街角已交接':lifted?'已接应，尚未交接':'目击，未接应'}`);
     if(entries.includes('') || !patientSeen) entries.push('其余线索未核实');

@@ -1,4 +1,5 @@
-import {clinicLight,clinicPass,clinicPoints,clinicSight,thresholds,type Doors,type Point} from './clinic';
+import {apronPoints,clinicLight,clinicPass,clinicPoints,clinicSight,thresholds,type Doors,type Point} from './clinic';
+import {onStep} from './airlift';
 import {operation,dayLimit,type Approach} from './mission';
 import {distance,heading,pursueGroup,walker} from './pursuit';
 import {Convoy,inField,streetRelay} from './convoy';
@@ -12,9 +13,10 @@ const doors=['front','rear'] as const;
 const names={front:'正门',rear:'后门'};
 const positions=[{x:-2.5,z:8.75},{x:7.5,z:7},{x:3.6,z:-9.4},{x:-8,z:-2.8}];
 export type Input={dx?:number;dz?:number;aim?:Point;sprint?:boolean;interact?:boolean;lower?:boolean;
-  shoot?:boolean;melee?:boolean;reload?:boolean;swap?:boolean;drone?:'north'|'porch';orders?:readonly Directive[];standDown?:boolean};
+  shoot?:boolean;melee?:boolean;reload?:boolean;swap?:boolean;drone?:'north'|'porch';orders?:readonly Directive[];standDown?:boolean;
+  skipDrop?:boolean;departure?:'cancel'|'confirm'};
 type Sound={at:Point;power:number;radius:number};
-type End='recall'|'sunset'|'relay'|'standDown';
+type End='recall'|'sunset'|'relay'|'standDown'|'departed';
 type Notice={text:string;until:number;priority:number};
 export class ClinicRun {
   tick=0;
@@ -29,13 +31,19 @@ export class ClinicRun {
   flash?:{action:'rifle'|'pistol'|'melee';at:Point;to:Point;tick:number;hit:boolean};
   private pace=0;
   readonly convoy:Convoy;
-  constructor(readonly approach:Approach='foot',crew=false) {this.convoy=new Convoy(crew);}
+  constructor(readonly approach:Approach='foot',crew:boolean|'air'=false) {
+    this.convoy=new Convoy(!!crew,crew==='air');
+    if(this.air){this.doors.apron=true;this.at={...apronPoints.landing};}
+  }
+  get air(){return this.convoy.air;}
+  get atHatch(){return !!this.air && onStep(this.at,this.doors);}
+  get objective(){return this.air?apronPoints.rally:relay;}
   get contact() {return this.convoy.near(this.at,this.doors);}
   get pendingContact() {
     const p=this.contact;
     return p && (!this.canLift || distance(this.at,p.at)<distance(this.at,this.patient))?p:undefined;
   }
-  get ledger() {return this.convoy.ledger(this.seen,!!this.report.firstLift);}
+  get ledger() {return this.convoy.ledger(this.seen,!!this.report.firstLift,this.patient);}
 
   visible(p:Point) { return distance(this.at,p)<=11 && clinicSight(this.at,p,this.doors); }
   get nearDoor() {
@@ -43,8 +51,15 @@ export class ClinicRun {
       clinicSight(this.at,thresholds[k],{...this.doors,[k]:true}));
   }
   get canLift() { return !this.convoy.patientAt && !this.carrying && this.seen && distance(this.at,this.patient)<=1.12 && this.visible(this.patient); }
-  get canRelay() { return this.carrying && distance(this.at,relay)<1.4; }
+  get canRelay() { return this.carrying && (this.air?this.atHatch:distance(this.at,relay)<1.4); }
   get action() {
+    if(this.air) {
+      if(this.air.drop)return '空格  跳过空投 · 落地后开始计时';
+      if(this.air.lift)return '舱门已锁 · 正在飞离';
+      if(this.atHatch)return this.carrying?'E  将张伯交给机组':'E  核对登机名单 · 决定是否离场';
+      if(distance(this.at,apronPoints.step)<2)return '靠近西侧踏板 · 给排队人员让路';
+      if(this.convoy.patientAt && !this.pendingContact && !this.nearDoor)return '返回侧门按 E 核对离场，或继续搜索';
+    }
     if(this.canRelay) return 'E  在街角交接';
     const contact=this.pendingContact;
     if(contact) return `E  接应${contact.name} · 先原地等候`;
@@ -52,7 +67,7 @@ export class ClinicRun {
     const gate=this.nearDoor;
     if(gate) return `E  ${this.doors[gate]?'关':'开'}${names[gate]}`;
     if(this.carrying) return 'F  放下伤员 · 负重步伐会惊动近处';
-    if(this.convoy.patientAt) return '查找队尾 · Esc 核对交接并收队';
+    if(!this.air && this.convoy.patientAt) return '查找队尾 · Esc 核对交接并收队';
     const lead=this.convoy.people.find(p=>p.seen && !p.joined && this.visible(p.at));
     if(lead)return `靠近${lead.name} · E 接应`;
     if(this.seen) return '靠近伤员 · E 背起';
@@ -63,7 +78,7 @@ export class ClinicRun {
     if(!this.notice || this.notice.until<=this.tick || this.notice.priority<=priority)
       this.notice={text,until:this.tick+ticks,priority};
   }
-  private operate(gate:keyof Doors,sounds:Sound[]) {
+  private operate(gate:typeof doors[number],sounds:Sound[]) {
     const next={...this.doors,[gate]:!this.doors[gate]};
     const footprints=[this.at,...this.enemies.filter(e=>e.hp>0).map(e=>e.at)];
     if(!this.carrying && !this.convoy.patientAt) footprints.push(this.patient);
@@ -114,7 +129,25 @@ export class ClinicRun {
   }
   step(input:Input={}) {
     if(this.end) return;
-    if(input.standDown && this.convoy.enabled) {this.end='standDown';return;}
+    const air=this.air;
+    if(air) {
+      if(air.drop){air.descend(!!input.skipDrop);return;}
+      if(air.review) {
+        if(input.departure==='cancel'){air.review=false;return;}
+        if(input.departure!=='confirm')return;
+        air.review=false;
+        if(this.carrying || !this.atHatch)return;
+      } else if(input.departure)input={};
+      if(air.lift) {
+        // The cabin is sealed. Neither the rear guard nor a queued passenger can board now.
+        this.tick++;
+        if(this.tick>=dayLimit){this.end='sunset';return;}
+        air.takeOff();
+        if(air.clear)this.end='departed';
+        return;
+      }
+      if(input.departure==='confirm')input={departure:'confirm'};
+    } else if(input.standDown && this.convoy.enabled) {this.end='standDown';return;}
     this.tick++;
     const sounds:Sound[]=[];
     if(this.notice && this.tick>=this.notice.until) this.notice=undefined;
@@ -136,24 +169,26 @@ export class ClinicRun {
         this.tell(`${p.name} · ${p.id==='yu'?'前厅发现一名居民':'灯旁有一名医护'}，靠近按 E 接应`,2);
       }
     }
-    let handoff=false;
+    let handoff=false,review=false;
     if(input.lower && this.carrying) this.lower();
     else if(input.interact) {
       const gate=this.nearDoor;
       const person=this.pendingContact;
       if(this.canRelay) handoff=true;
+      else if(this.atHatch)review=true;
       else if(person) this.tell(this.convoy.contact(person,this.tick),3,110);
       else if(this.canLift) {
         this.carrying=true; this.onBed=false; this.report.firstLift||=this.tick;
-        this.tell('外骨骼承重 · 仅能用手枪，往西南街角走',3,96);
+        this.tell(air?'外骨骼承重 · 仅能用手枪，送到河堤侧门':'外骨骼承重 · 仅能用手枪，往西南街角走',3,96);
       } else if(gate) this.operate(gate,sounds);
-      else this.tell('请靠近门、伤员或街角接力点');
+      else this.tell(air?'请靠近门、居民或直升机西侧踏板':'请靠近门、伤员或街角接力点');
     }
     if(this.carrying) { this.patient={...this.at}; this.report.stepsCarried++; }
     const send=input.drone??(this.tick===1 && this.approach==='drone'?'north':undefined);
     const recall=!!send && this.drone.phase!=='ready';
     const indoor=clinicLight(this.at)==='inside';
-    const flight=stepDrone(this.drone,{pilot:this.at,send:send && !recall && !indoor?clinicPoints[send]:undefined,recall});
+    const flight=stepDrone(this.drone,{pilot:this.at,send:send && !recall && !indoor?clinicPoints[send]:undefined,recall,apron:!!air});
+    if(input.departure==='confirm')sounds.push({at:{...apronPoints.step},power:130,radius:25});
     if(flight.sound) sounds.push(flight.sound);
     if(send && indoor && !recall) this.tell('室内无法放飞 · 移至屋外',3);
     else if(flight.message) this.tell(flight.message);
@@ -196,14 +231,21 @@ export class ClinicRun {
     }
     if(this.hp===0) {this.end='recall';this.carrying=false;return;}
     if(this.tick>=dayLimit) {this.end='sunset';return;}
+    if(air && input.departure==='confirm') {
+      // Confirmation freezes the manifest that was just reviewed. Nobody can slip in this step.
+      air.takeOff();this.moving=false;this.notice=undefined;return;
+    }
     if(handoff) {
-      group.patientAt=this.tick;this.carrying=false;
-      this.tell('张伯已在街角交接 · 还可折返接应',3);
+      if(!air || air.board('zhang',this.at,this.doors,this.tick)) {
+        group.patientAt=this.tick;this.carrying=false;
+        this.tell(air?'张伯已登机 · 可折返接应，或按 E 核对名单':'张伯已在街角交接 · 还可折返接应',3);
+      } else this.tell('机组正在接人 · 稍后再按 E',3);
     }
     if(group.enabled) {
       const message=group.finishStep(this,hurt);
       if(message)this.tell(message,3);
     }
-    if(group.resolved)this.end='relay';
+    if(air) air.review=review;
+    else if(group.resolved)this.end='relay';
   }
 }
