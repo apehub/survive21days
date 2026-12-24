@@ -259,11 +259,12 @@ const fieldText=id=>evaluate(id=>{
 const testimony='沈岚：“昨晚我举了两盏灯，怕你们只来接一个。”';
 const receipt='邻组侦察员：“收到。昨天只看清了第一盏。”';
 // Check the visible record separately from the roster. Seeing Shen is not hearing her.
-async function lampLog(stage,expected='none'){
+async function lampLog(stage,expected='none',liveNotice=''){
   const controls={pause:['resume','restart','leave'],review:['resume','depart'],result:['restart','leave'],field:[]};
   for(const id of controls[stage])await evaluate(point,'#c1-'+id,.5,.5);
   const witness=expected!=='none',reply=expected==='receipt';
   const body=await evaluate(entries=>{
+    if(!entries[0][1]&&document.querySelector('.flight-log'))throw Error('Unexpected flight log');
     for(const [id,line] of entries){
       const selector='#c1-'+id,nodes=document.querySelectorAll(selector);
       if(nodes.length!==Number(!!line))throw Error(`${selector}: expected ${line||'no entry'}, found ${nodes.length}`);
@@ -277,7 +278,12 @@ async function lampLog(stage,expected='none'){
     return document.body.innerText.replace(/\s/g,'');
   },[['testimony',witness?'现场原话'+testimony:''],['receipt',reply?'飞离回执'+receipt:'']]);
   if(witness)assert.ok(body.includes(testimony),stage+' missing visible testimony');
-  else assert.doesNotMatch(body,/现场原话|两盏灯|怕你们只来接一个/);
+  else {
+    // The contact line can still be live on resuming. Only that exact occurrence is allowed.
+    const live=stage==='field'&&liveNotice===testimony;
+    if(live)assert.equal(await fieldText('notice'),testimony);
+    assert.doesNotMatch(live?body.replace(testimony,''):body,/现场原话|两盏灯|怕你们只来接一个/);
+  }
   if(reply)assert.ok(body.includes(receipt),stage+' missing visible reply');
   else assert.doesNotMatch(body,/飞离回执|昨天只看清了第一盏/);
 }
@@ -322,6 +328,14 @@ async function emptyFlight(hud,shot,text){
   assert.match(await text('details'),/已登机0人.*已撤离0人.*用弹.*0发.*0次/);await shot('air-empty-result');
 }
 
+// At these firing positions the camera is centred. Aim relative to the operator, at torso height.
+async function aimedBurst(width,height,dx,dz,ticks=11){
+  const px=width/(2*Math.min(10.9,6.3*width/height));
+  const at={x:width/2+dx*px,y:height/2+px*(dz*28-.9*18)/Math.hypot(28,18)};
+  await mouse('mousePressed',at);await advance(ticks);await mouse('mouseReleased',at);
+}
+const streetBurst=(width,height,x,z)=>aimedBurst(width,height,x,z-10.5);
+
 // Each omitted contact replaces exactly one E tick. Only leaving the patient changes walking speed.
 async function clinicToHatch(width,height,hud,{shot,skip}){
   const skipYu=skip==='yu',skipShen=skip==='shen',skipZhang=skip==='zhang';
@@ -329,13 +343,7 @@ async function clinicToHatch(width,height,hud,{shot,skip}){
   await hud({time:/06:00/,mission:/求救信号/,gun:/步枪24/});
   assert.doesNotMatch(await evaluate(()=>document.body.innerText),/俞平|沈岚|张伯/);
   await key('KeyD',80);await key('KeyW',85);
-  // At (0,10.5) the camera is centred; aim at torso height, not the ground plane.
-  const px=width/(2*Math.min(10.9,6.3*width/height));
-  async function burst(x,z){
-    const at={x:width/2+x*px,y:height/2+px*((z-10.5)*28-.9*18)/Math.hypot(28,18)};
-    await mouse('mousePressed',at);await advance(11);await mouse('mouseReleased',at);
-  }
-  await burst(-2.5,8.75);await advance(10);await burst(6.4,9.46);await advance(28);
+  await streetBurst(width,height,-2.5,8.75);await advance(10);await streetBurst(width,height,6.4,9.46);await advance(28);
   await hud({gun:/步枪18\/48/,health:/120\/120/});
   await key('KeyW',45);await key('KeyE',1);await key('KeyW',32);await key('KeyA',19);
   await hud({action:/接应俞平/});
@@ -719,6 +727,239 @@ async function routeFlight(hud,shot){
   await key('Escape');await click('#c1-leave');
 }
 
+// Check the live row independently of the completed treatments in the pause/result panel.
+async function aidLine(expected='',state,planning=false){
+  const line=await evaluate(()=>{
+    const nodes=document.querySelectorAll('#c1-aid'),el=nodes[0],row=document.querySelector('#c1-member-shen');
+    if(nodes.length!==1||!row.contains(el))throw Error('Expected one #c1-member-shen #c1-aid');
+    if(!el.checkVisibility({opacityProperty:true,visibilityProperty:true})){
+      if(el.textContent)throw Error('Hidden stale aid: '+el.textContent);
+      return '';
+    }
+    const r=el.getBoundingClientRect(),b=row.getBoundingClientRect(),status=row.querySelector('.order-state').getBoundingClientRect();
+    if(!r.width||!r.height||r.top<status.bottom||r.left<b.left||r.right>b.right||r.bottom>b.bottom||
+      el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1||
+      !row.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))throw Error('Clipped or obscured aid: '+el.innerText);
+    return el.innerText.replace(/\s/g,'');
+  });
+  assert.equal(line,expected,'Shen: target, uninterrupted progress and kits');
+  if(expected){
+    for(const id of ['member-shen',planning?'all':'tactics','send-relay','pause'])await evaluate(point,'#c1-'+id,.5,.5);
+    assert.match(await fieldText('member-shen .order-state'),state);
+  }else assert.doesNotMatch(await fieldText('member-shen'),/照护|停步|药包|余\d包/);
+}
+
+async function careHistory(expected=[]){
+  const record=await evaluate(()=>{
+    const panels=document.querySelectorAll('#c1-care');
+    if(!panels.length)return [];
+    const panel=panels[0],dialog=panel.closest('[role=dialog]');
+    if(panels.length!==1||!panel.closest('#c1-details')||!panel.querySelector('ol>li')||!dialog)
+      throw Error('Duplicate, empty or misplaced care report');
+    if(dialog.scrollTop||dialog.scrollLeft||dialog.scrollHeight>dialog.clientHeight+1||dialog.scrollWidth>dialog.clientWidth+1)
+      throw Error(`Care report scrolls: ${dialog.scrollWidth}x${dialog.scrollHeight} in ${dialog.clientWidth}x${dialog.clientHeight}`);
+    const readable=el=>{
+      const r=el.getBoundingClientRect();
+      if(!el.checkVisibility({opacityProperty:true,visibilityProperty:true})||!r.width||!r.height||r.top<0||r.bottom>innerHeight||
+        r.left<0||r.right>innerWidth||el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1||
+        !el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))throw Error('Clipped report entry: '+el.innerText);
+      return el.innerText.replace(/\s/g,'');
+    };
+    dialog.querySelectorAll('.roster,.flight-summary,#c1-crossing,#c1-incidents li').forEach(readable);
+    return [...panel.querySelectorAll('b,ol>li,span')].map(readable);
+  });
+  assert.deepEqual(record,expected.length?['沈岚照护',...expected,`余${2-expected.length}包`]:[],'only completed treatments');
+  const details=await fieldText('details');
+  assert.doesNotMatch(details,/处理伤情/,'no duplicate treatment total');
+  // The whitespace-stripped next timestamp can run directly into the previous amount.
+  assert.equal(details.match(/(?:战士|俞平)\+/g)?.length??0,expected.length,'actual recovery counted once');
+}
+
+// FIELD_AID=1: both runs interrupt tick 45. Spend the same 90 ticks either with Shen or after sending her away.
+async function aidFlight(width,height,hud,shot,stress=false){
+  await click('#c1-air');await evaluate(waitForScene);await advance(0);
+  const hit=['8.7秒战士受击−20'],treatments=['20.0秒战士+24','21.5秒战士+16'];
+  const idle=n=>`靠近停步1.5秒·余${n}包`,empty='药包用尽·余0包';
+  const progress=(percent,packs)=>`照护战士${percent}%·余${packs}包`;
+  const health=async(hp,carrying=false)=>assert.equal(await fieldText('health strong'),`${hp}/120${carrying?'背负':'单兵'}`);
+  const notice=()=>evaluate(()=>document.querySelector('#c1-notice').innerText);
+  const reset=async()=>{
+    await click('#c1-restart');await advance(0);await aidLine();await health(120);
+    await key('Escape');await hud({result:/行动暂停/,mission:/空投中/,time:/^06:00$/});
+    await lampLog('pause');await incidentLog();await careHistory();
+    assert.doesNotMatch(await fieldText('details'),/沈岚|俞平|张伯|照护|受击/);
+  };
+  const pause=async(log,frame,history=hit)=>{
+    const live=await notice();
+    await click('#c1-pause');const before=await hud({result:/行动暂停/});
+    await incidentLog(history);await lampLog('pause','witness');await careHistory(log);
+    if(frame)await shot(frame);
+    await advance(90);assert.deepEqual(await hud({result:/行动暂停/}),before,'frozen care pause');
+    await incidentLog(history);await careHistory(log);await click('#c1-resume');await advance(0);
+    assert.equal(await notice(),live,'pause changed the live notification');
+    await incidentLog();await careHistory();await lampLog('field','none',live);
+  };
+  let fork;
+  for(const stay of stress?[true]:[false,true]){
+    const log=stay?treatments:[],hp=stay?120:80,remaining=stay?empty:idle(2);
+    await key('Space',1);await hud({gun:/步枪24\/48/,uav:/待命.*2架次/});await health(120);await aidLine();
+    // Same aim as the clear route. Wait 120 rather than ten ticks between bursts: two real hits, 260 and 287.
+    await key('KeyD',80);await key('KeyW',85);await streetBurst(width,height,-2.5,8.75);
+    await advance(83);await health(120);await advance(1);await health(100);
+    await hud({notice:/遭到攻击.*−20/,gun:/步枪21\/48/});await advance(26);await health(100);
+    await advance(1);await health(80);await hud({notice:/遭到攻击.*−20/});await aidLine();
+    assert.doesNotMatch(await evaluate(()=>document.body.innerText),/沈岚|照护|药包/);
+    if(!stay)await shot('aid-hurt');
+    await advance(9);await streetBurst(width,height,6.4,9.46);await advance(28);await health(80);
+    await hud({time:/^06:11$/,gun:/步枪18\/48/});
+    await key('KeyW',45);await key('KeyE',1);await key('KeyW',32);await key('KeyA',19);await key('KeyE',1);
+    await key('KeyW',41);await key('KeyD',35);await hud({action:/E接应沈岚/});await aidLine();
+    await key('Escape');await hud({result:/行动暂停/});await careHistory();await incidentLog(hit);await lampLog('pause');
+    assert.match(await fieldText('details'),/沈岚·目击，未接应/);await click('#c1-resume');await advance(0);
+    await key('KeyE',1);await aidLine(progress(2,2),/原地等候/); // 510: contact itself is the first stationary tick.
+    assert.equal((await hud({time:/^06:17$/})).notice,testimony);
+    await advance(43);await health(80);await aidLine(progress(97,2),/原地等候/);
+    await hud({action:/^靠近伤员·E背起$/}); // 553: 1.151 m from Zhang, beyond the 1.12 m lift radius.
+    assert.equal(await notice(),testimony,'live contact at tick 553');
+    if(!stay)await shot('aid-44');
+    await pause([]);await health(80);await aidLine(progress(97,2),/原地等候/);
+    await key('KeyD',1);await health(80);await aidLine(idle(2),/原地等候/);
+    const interrupted=await hud({time:/^06:18$/,action:/^E背起张伯·切换手枪$/});
+    if(!stay){fork=interrupted;await shot('aid-interrupted');}
+    else if(!stress)assert.deepEqual(interrupted,fork,'same injury and interruption at 554');
+    if(stay){
+      await advance(1);await aidLine(progress(2,2),/原地等候/);await health(80);
+      await advance(43);await aidLine(progress(97,2),/原地等候/);await health(80);
+      await advance(1);await health(104);await aidLine(idle(1),/原地等候/);
+      await hud({notice:/沈岚已为你处理伤情\+24.*剩1包/});await shot('aid-first');
+      await advance(1);await aidLine(progress(2,1),/原地等候/);
+      await advance(43);await health(104);await aidLine(progress(97,1),/原地等候/);
+      await pause(treatments.slice(0,1));await health(104);await aidLine(progress(97,1),/原地等候/);
+      await advance(1);await health(120);await aidLine(empty,/原地等候/);
+      await hud({notice:/沈岚已为你处理伤情\+16.*剩0包/,time:/^06:21$/});await shot('aid-second');
+      await pause(log,'aid-history');
+      if(stress){
+        await aidStress(width,height,hud,shot,{empty,hit,log,health,pause});
+        await reset();break;
+      }
+    }
+    await key('KeyD',10);await key('KeyE',1);await health(hp,true);
+    await aidLine(stay?empty:progress(2,2),/原地等候/); // Lifting is stationary too, not another completed treatment.
+    await click('#c1-send-relay');assert.equal(await fieldText('preview'),'俞平、沈岚·前往河堤登机');
+    await evaluate(point,'#c1-cancel',.5,.5);await click('#c1-execute');await advance(0);await advance(1);
+    await aidLine(remaining,/前往指定点/);await advance(stay?90:180);await health(hp,true);
+    await hud({time:/^06:24$/,gun:/手枪10\/20/,action:dropAction});await aidLine(remaining,/前往指定点/);
+    if(!stay)await pause(log,'aid-sent-away');
+    await key('KeyA',69);
+    // Last step outside, then the actual boarding tick (834 or 924) must remove even the idle aid hint.
+    if(stay){await key('KeyS',62);await key('KeyD',28);}
+    await key('KeyS',18);await aidLine(remaining,/走向侧门/);await key('KeyS',1);await aidLine();
+    await hud({notice:/沈岚已登机/});assert.match(await fieldText('member-shen'),/已登机/);await health(hp,true);
+    if(!stay){await shot('aid-boarded');await key('KeyS',43);await key('KeyD',28);}
+    await key('KeyS',stay?239:258);await key('KeyD',75);await hud({action:/交给机组/});await aidLine();
+    await key('KeyE',1);await key('KeyE',1);await hud({result:/离场前核对/,time:/^06:41$/});
+    await lampLog('review');await incidentLog();await careHistory();await health(hp);
+    assert.equal((await fieldText('details')).match(/已登机，待确认/g)?.length,3);
+    await click('#c1-depart');await advance(0);await advance(88);await hud({mission:/离场.*98%/});await aidLine();
+    await advance(1);await hud({result:/已飞离.*诊所撤离记录/,time:/^06:44$/});await health(hp);
+    await lampLog('result','receipt');await incidentLog(hit);await careHistory(log);
+    const result=await fieldText('details');
+    assert.match(result,/已登机3人已撤离3人.*俞平·已撤离.*沈岚·已撤离.*张伯·已撤离/);
+    assert.match(result,/用弹.*6发.*0次.*生命损失40/);
+    assert.match(await fieldText('crossing'),/俞平出门.*受伤0.*沈岚出门.*受伤0.*张伯背负登机41\.3秒/);
+    await shot(stay?'aid-treated-result':'aid-untreated-result');
+    await reset();
+    if(!stay){await click('#c1-resume');await advance(0);}
+  }
+  await shot('aid-reset');await click('#c1-leave');
+}
+
+// In tactical pause the field actions disappear and the roster grows a command panel.
+async function checkAidPlan(){
+  assert.equal(await fieldText('preview'),'俞平、沈岚·前往河堤登机');
+  assert.equal(await fieldText('validation'),'可执行·Enter确认');
+  assert.equal(await fieldText('member-yu'),'1俞平居民8/80危急·退路受阻');
+  assert.equal(await fieldText('member-shen'),'2沈岚医护80/80内间·原地等候药包用尽·余0包');
+  await aidLine('药包用尽·余0包',/^内间·原地等候$/,true);
+  for(const id of ['member-yu','cancel','execute'])await evaluate(point,'#c1-'+id,.5,.5);
+  for(const kind of ['follow','hold','rally','move'])await evaluate(point,`#c1-orders [data-command=${kind}]`,.5,.5);
+  await evaluate(()=>{
+    const get=s=>document.querySelector(s),rect=s=>get(s).getBoundingClientRect();
+    if(!get('#c1-orders.planning')||!get('#c1-tactics').hidden||get('#c1-all').getAttribute('aria-pressed')!=='true')
+      throw Error('Expected both walkers selected in tactical pause');
+    const panel=rect('.order-roster');
+    for(const selector of ['.field-job','#c1-health','.order-bar']){
+      const b=rect(selector);
+      if(panel.bottom>b.top&&panel.top<b.bottom&&panel.right>b.left&&panel.left<b.right)
+        throw Error(`Roster overlaps ${selector}: ${JSON.stringify([panel,b])}`);
+    }
+    for(const el of document.querySelectorAll('.order-roster :is(.order-heading,.order-plan,.order-members button,.order-state,#c1-preview,#c1-validation)')){
+      const b=el.getBoundingClientRect();
+      if(!el.checkVisibility({opacityProperty:true,visibilityProperty:true})||!b.width||!b.height||
+        b.left<panel.left||b.right>panel.right||b.top<panel.top||b.bottom>panel.bottom||
+        el.scrollHeight>el.clientHeight+1||el.scrollWidth>el.clientWidth+1||
+        !el.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2)))throw Error('Clipped order: '+el.innerText);
+    }
+  });
+}
+
+// FIELD_AID_STRESS=1: branch at 644 before lifting Zhang. Fill both histories and fly the actual two-ticket pair.
+async function aidStress(width,height,hud,shot,{empty,hit,log,health,pause}){
+  const history=[...hit,'30.9秒俞平暂避','32.3秒俞平受击−12','37.4秒沈岚暂避','38.9秒沈岚受击−20'];
+  const yu=async(hp,state)=>assert.equal(await fieldText('member-yu'),`俞平居民${hp}/80${state}`);
+  const shen=async hp=>assert.equal(await fieldText('member-shen span span'),`${hp}/80`);
+  const fired=async(hit,ammo)=>{
+    await hud({gun:new RegExp(`步枪${ammo}/48`)});
+    assert.equal(await evaluate(()=>document.querySelector('#c1-aim:not([hidden])')?.classList.contains('hit')),hit);
+  };
+  const target=async()=>{
+    const {enemies}=await evaluate(routeView);
+    assert.deepEqual(enemies.map(e=>e.text),['狂躁·追击']);
+    assert.ok(!enemies[0].clipped&&!enemies[0].overlaps.length,JSON.stringify(enemies));
+  };
+  await key('KeyA',30);await key('KeyW',26);await key('KeyD',44);await hud({action:/^E开后门$/});
+  await key('KeyE',1);await hud({action:/^E关后门$/,notice:/后门已打开/});
+  await key('Tab');await key('Digit1');await key('KeyC');assert.equal(await fieldText('preview'),'俞平·靠拢后停');
+  await key('Enter');await advance(0);await advance(1);await hud({notice:/^俞平·靠拢后停$/});
+  await advance(120);await key('KeyD',15);await aimedBurst(width,height,-3,0,1);await fired(false,17); // 882, west.
+  await advance(45);await hud({mission:/俞平·需要掩护/});await yu(80,'内间·暂避');
+  await advance(42);await hud({notice:/^俞平·遇袭−12$/});await yu(68,'内间·暂避');
+  await advance(113);const critical=await hud({time:/^06:36$/,notice:/^俞平·遇袭−20$/}); // 1082
+  await yu(8,'危急·退路受阻');await shen(80);await aidLine(empty,/^内间·原地等候$/);
+  await key('KeyT');await checkAidPlan();await shot('aid-critical-plan');
+  await advance(60);await checkAidPlan();await key('Escape');await advance(0);
+  assert.deepEqual(await hud({}),critical,'cancel must not advance the attack or issue the order');
+  await yu(8,'危急·退路受阻');await aidLine(empty,/原地等候/);
+  await advance(7);await yu(0,'倒下');await hud({notice:/俞平·倒下，未能交接/});
+  await advance(34);await hud({mission:/沈岚·需要掩护/});await aidLine('余0包',/^内间·暂避$/); // 1123
+  await advance(4);await key('KeyA',39);await shen(60);await hud({notice:/^沈岚·遇袭−20$/});
+  await key('KeyA',7);await key('KeyS',26);await health(120);await yu(0,'倒下');await shen(40);
+  await hud({time:/^06:39$/,mission:/沈岚·需要掩护/});await aidLine('余0包',/^内间·退路受阻$/);
+  await shot('aid-no-kits');await pause(log,'aid-five-pause',history); // 1199: first hit ≠ cumulative injury.
+  // Both targets now approach the same stationary operator at (0,-1.3), but at different times.
+  await target();await aimedBurst(width,height,2.6,-.06);await fired(true,14);
+  await advance(120);await target();await aimedBurst(width,height,0,-1.5);await fired(true,11);
+  await hud({notice:/遭到攻击·生命−20/});await health(100);await shen(40);await aidLine(empty,/原地等候/);
+  await key('KeyD',27);await hud({action:/E背起张伯/});await key('KeyE',1);await health(100,true);
+  await key('KeyT');assert.equal(await fieldText('preview'),'沈岚·前往河堤登机');
+  assert.ok(await evaluate(()=>document.querySelector('#c1-member-yu').disabled));
+  await key('Enter');await advance(0);await advance(1);await aidLine(empty,/前往指定点/);await advance(90);
+  await key('KeyA',69);await key('KeyS',62);await key('KeyD',28);await key('KeyS',19);
+  await aidLine(empty,/走向侧门/);await key('KeyS',1);await aidLine();await hud({notice:/沈岚已登机/}); // 1639
+  await key('KeyS',238);await key('KeyD',75);await hud({action:/交给机组/});await key('KeyE',1);await key('KeyE',1);
+  await hud({result:/离场前核对/,time:/^07:05$/});await lampLog('review');await incidentLog();await careHistory();
+  assert.equal(await fieldText('details .roster'),'俞平·倒下/内间沈岚·已登机，待确认张伯·已登机，待确认');
+  assert.match(await fieldText('depart'),/2人/);await shot('aid-two-review');
+  await click('#c1-depart');await advance(0);await advance(88);await hud({mission:/离场.*98%/});await lampLog('field');
+  await advance(1);await hud({result:/已飞离.*诊所撤离记录/,time:/^07:08$/});await health(100);
+  await incidentLog(history);await careHistory(log);await lampLog('result','receipt');
+  assert.equal(await fieldText('details .roster'),'俞平·倒下/内间沈岚·已撤离张伯·已撤离');
+  assert.match(await fieldText('details'),/已登机2人已撤离2人.*用时.*68\.1\/19\.5秒.*13发\/0次生命损失60/);
+  assert.deepEqual(await evaluate(()=>document.querySelector('#c1-crossing').innerText.split('\n').map(s=>s.replace(/\s/g,''))),
+    ['俞平未出门·受伤80·倒下','沈岚出门48.6秒·受伤40·登机54.6秒','张伯背负登机65.1秒']);
+  await shot('aid-five-result');
+}
+
 // FIELD_PORCH=1: the same street walk, changing only the tick that G interrupts the flight.
 async function porchFlight(width,hud,shot){
   await click('#c1-air');await evaluate(waitForScene);await advance(0);
@@ -850,6 +1091,15 @@ async function review(width,height){
   }
   await click('#c1-accept');await click('#c1-confirm');
   const order=await read('order');assert.match(order,/北街诊所.*地面接近/);
+  const stress=process.env.FIELD_AID_STRESS==='1';
+  if(stress||process.env.FIELD_AID==='1') {
+    await aidFlight(width,height,hud,stress?name=>shot(name.replace(/^aid-/,'aid-stress-')):shot,stress);
+    assert.equal(await read('order'),order,'same signed order after care replay');
+    assert.deepEqual(errors,[]);await send('Target.disposeBrowserContext',{browserContextId});
+    console.log(size,stress?'aid stress: two kits, critical plan, five incidents, two tickets, receipt, restart, isolation':
+      'aid: two hits, interruption, dispatch vs two treatments, equal-time flights, restart, isolation',shots.length);
+    return;
+  }
   if(process.env.FIELD_PORCH==='1') {
     await porchFlight(width,hud,shot);
     assert.equal(await read('order'),order,'same signed order after porch sorties');

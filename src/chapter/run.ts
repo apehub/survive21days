@@ -65,6 +65,7 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
     freeze(active){flush();root.classList.toggle('tactical',active);if(!active)canvas.focus({preventScroll:true});},
     issue(d){pending.push(d);},ground:(x,y)=>view.aim(x,y,true),project:view.project,
     visible:p=>g.visible(p),relay:g.objective,air:!!g.air,valid:d=>g.convoy.preview(d,g),
+    aid:()=>g.air?.ready && !g.end?g.convoy.aid:undefined,
   }):undefined;
   const tagList=Array.from({length:g.enemies.length+2+g.convoy.people.length},()=>{
     const span=document.createElement('span'); $('tags').append(span);return span;
@@ -217,7 +218,18 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
         tally.innerHTML=`<b>已登机 ${air.passengerCount} 人</b><span>已撤离 ${air.evacuated} 人</span>`;
         $('details').prepend(tally);
         if(!ended)el('#c1-details p').textContent=air.lift?'已关舱，继续飞离后再核算。':'靠近按 E 接应，T 指挥已接应的步行者登机，Tab 单独指挥。背伤员到西侧踏板按 E，空手按 E 核对名单。确认起飞后不再接人。';
-        const {incidents,lampRecord:{witness,reply}}=g.convoy;
+        const {incidents,careLog,lampRecord:{witness,reply}}=g.convoy;
+        if(careLog.length) {
+          const care=document.createElement('div'),entries=document.createElement('ol'),packs=document.createElement('span');
+          care.id='c1-care';care.innerHTML='<b>沈岚照护</b>';
+          for(const {tick,candidate,amount} of careLog) {
+            const entry=document.createElement('li');
+            entry.textContent=`${(tick/hz).toFixed(1)} 秒　${candidate==='hero'?'战士':'俞平'} +${amount}`;
+            entries.append(entry);
+          }
+          packs.textContent=`余 ${g.convoy.aid.packs} 包`;
+          care.append(entries,packs);list.after(care);
+        }
         if(incidents.length) {
           const history=document.createElement('div'),events=document.createElement('ol');
           history.id='c1-incidents';history.innerHTML='<b>首次险情</b>';

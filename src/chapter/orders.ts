@@ -1,11 +1,14 @@
 import './orders.css';
 import {clinicLight,type Point} from './clinic';
+import {careTicks,type Aid} from './aid';
+import {operation} from './mission';
 import type {Resident,ResidentId,Directive,OrderKind} from './escort';
 
 type Hooks={
   freeze:(active:boolean)=>void; issue:(d:Directive)=>void;
   ground:(x:number,y:number)=>Point; project:(p:Point,h:number)=>{x:number;y:number};
   visible:(p:Point)=>boolean; relay:Point; air?:boolean; valid:(d:Directive)=>string;
+  aid:()=>Readonly<Pick<Aid,'target'|'ticks'|'packs'>>|undefined;
 };
 type Draft={person?:ResidentId;kind?:OrderKind;to?:Point};
 const commands=[['Z','follow','跟随'],['X','hold','等候'],['C','rally','靠拢后停'],['V','move','点地']] as const;
@@ -44,12 +47,14 @@ export function orderPanel(host:HTMLElement,hooks:Hooks) {
   const rows=(['yu','shen'] as const).map(id=>{
     const row=document.createElement('button'),ring=document.createElement('i');
     row.id='c1-member-'+id;
-    row.innerHTML=`<span><kbd></kbd><b></b><em></em><span></span></span><i></i><span></span>`;
+    row.innerHTML=`<span><kbd></kbd><b></b><em></em><span></span></span><i></i><span class="order-state"></span>`;
+    const aid=hooks.air && id==='shen'?document.createElement('small'):undefined;
+    if(aid){aid.id='c1-aid';row.append(aid);}
     row.onclick=()=>edit({...draft,person:id});
     ring.className='order-ring';ring.dataset.member=id;
     el('.order-members').append(row);root.prepend(ring);
     return {id,row,ring,key:row.querySelector('kbd')!,name:row.querySelector('b')!,role:row.querySelector('em')!,
-      hp:row.querySelector('span span') as HTMLElement,meter:row.querySelector('i')!,status:row.lastElementChild as HTMLElement};
+      hp:row.querySelector('span span') as HTMLElement,meter:row.querySelector('i')!,status:row.querySelector<HTMLElement>('.order-state')!,aid};
   });
   const buttons=commands.map(([key,kind,label])=>{
     const node=el(`[data-command="${kind}"]`);
@@ -127,6 +132,17 @@ export function orderPanel(host:HTMLElement,hooks:Hooks) {
     if(hit)edit({...draft,person:hit});
     else command('move',hooks.ground(x,y));
   }
+  function aidLine(medic?:Resident) {
+    if(!medic || !able(medic))return '';
+    const aid=hooks.aid();
+    if(!aid)return '';
+    const packs=`余 ${aid.packs} 包`;
+    if(medic.evading)return packs;
+    if(!aid.packs)return `药包用尽 · ${packs}`;
+    if(!aid.target)return `靠近停步 ${careTicks/operation.hz} 秒 · ${packs}`;
+    const who=aid.target==='hero'?'战士':'俞平';
+    return `照护${who} ${Math.floor(100*aid.ticks/careTicks)}% · ${packs}`;
+  }
   function paint(next:Resident[]) {
     team=next;
     const active=recipients(),selected=draft?recipients(draft.person):[];
@@ -143,6 +159,7 @@ export function orderPanel(host:HTMLElement,hooks:Hooks) {
     for(const item of rows) {
       const {row,ring}=item,r=joined.find(r=>r.id===item.id);
       row.hidden=!r;ring.hidden=true;
+      if(item.aid)text(item.aid,aidLine(r));
       if(!r){
         text(item.name,'');text(item.status,'');text(item.role,'');text(item.hp,'');
         pressed(row,false);continue;

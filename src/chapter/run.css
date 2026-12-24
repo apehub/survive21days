@@ -37,9 +37,11 @@
 #c1-overlay .flight-log p{display:grid;grid-template-columns:auto 1fr;gap:12px;color:#f6f0dd}
 #c1-overlay .flight-log b{color:var(--amber);font-size:14px}
 #c1-overlay #c1-receipt b{color:var(--mint)}
-#c1-incidents{display:grid;grid-template-columns:auto 1fr;gap:12px;margin:8px 0;font-size:14px;color:#f6f0dd}
+#c1-incidents,#c1-care{display:grid;grid-template-columns:auto 1fr;gap:12px;margin:8px 0;font-size:14px;color:#f6f0dd}
 #c1-incidents b{color:var(--amber)}
-#c1-incidents ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:2px 10px;margin:0;padding:0;list-style:none;font-variant-numeric:tabular-nums}
+#c1-care{grid-template-columns:auto 1fr auto}
+#c1-care :is(b,span){color:var(--mint)}
+#c1-incidents ol,#c1-care ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:2px 10px;margin:0;padding:0;list-style:none;font-variant-numeric:tabular-nums}
 @media(max-height:760px){
   #c1-overlay:has(.flight-log,#c1-incidents)>div{width:min(584px,94vw);padding:14px 24px}
   #c1-overlay:has(.flight-log,#c1-incidents) .roster{margin:6px 0;padding:7px 12px;line-height:1.5}
@@ -49,6 +51,8 @@
   #c1-overlay:has(#c1-incidents) .flight-summary{padding:4px 0}
   #c1-overlay:has(#c1-incidents) #c1-details{font-size:14px;line-height:1.4}
   #c1-overlay:has(#c1-incidents) .field-choices{margin-top:8px}
+  #c1-overlay:has(#c1-care) :is(.flight-log,#c1-incidents,#c1-care){margin-block:5px}
+  #c1-overlay:has(#c1-care) dl{row-gap:2px;padding-block:5px}
 }
 #c1-fieldview :is(button,small){font:inherit;letter-spacing:.02em}
 #c1-fieldview button{color:#e4f1eb;cursor:pointer;background:var(--field);padding:10px 16px;border:1px solid #91b6b5a6;pointer-events:auto;border-radius:2px;line-height:1.4}

@@ -25,9 +25,11 @@
 #c1-orders .order-members em{color:var(--mint);font:inherit;font-size:13px}
 #c1-orders .order-members span span{margin-left:auto;font:600 13px Consolas,monospace}
 #c1-orders .order-members i{display:block;background:var(--mint);height:3px}
-#c1-orders .order-members button>span:last-child{font-size:13px;color:#d4e0dc;overflow-wrap:anywhere}
-#c1-orders .order-members button.warning>span:last-child{color:var(--amber)}
-#c1-orders .order-members button.critical :is(span span,span:last-child){color:#ff9989}
+#c1-orders .order-members .order-state{font-size:13px;color:#d4e0dc;overflow-wrap:anywhere}
+#c1-orders .order-members button.warning .order-state{color:var(--amber)}
+#c1-orders .order-members button.critical :is(span span,.order-state){color:#ff9989}
+#c1-orders #c1-aid{font-size:13px;letter-spacing:0;color:var(--mint);font-variant-numeric:tabular-nums}
+#c1-orders #c1-aid:empty{display:none}
 #c1-orders .order-members button.critical i{background:#ff806d}
 #c1-orders .order-plan{padding:9px;display:grid;gap:8px;font-size:13px;color:#c6d9d5}
 #c1-orders .order-plan [role=status]{padding-block:7px;border-block:1px solid var(--edge);overflow-wrap:anywhere}

@@ -1,4 +1,4 @@
-import {Aid} from './aid';
+import {Aid,type Care} from './aid';
 import {Airlift} from './airlift';
 import {operation} from './mission';
 import {command,createResidents,orderError,stepEscort,type Directive,type Resident,type ResidentId} from './escort';
@@ -20,6 +20,8 @@ const lampWitness='沈岚：“昨晚我举了两盏灯，怕你们只来接一�
 export class Convoy {
   readonly people:Resident[];
   readonly aid=new Aid();
+  private treatments:readonly Readonly<Care & {tick:number}>[]=Object.freeze([]);
+  get careLog(){return this.treatments;}
   readonly log:Record<ResidentId,ReturnType<typeof events>>={yu:events(),shen:events()};
   patientAt=0;
   readonly air?:Airlift;
@@ -102,8 +104,11 @@ export class Convoy {
     if(interrupted)this.air?.pruneQueue(this.people);
     const shen=this.people.find(p=>p.id==='shen')!,yu=this.people.find(p=>p.id==='yu')!;
     const result=this.aid.step(shen,yu,g,g.doors,interrupted);
-    if(this.aid.target) shen.status=`照护${this.aid.target==='yu'?'俞平':'战士'} · 剩 ${this.aid.packs} 包`;
-    if(result) info=`沈岚已为${result.candidate==='yu'?'俞平':'你'}处理伤情 +${result.amount} · 剩 ${this.aid.packs} 包`;
+    if(!this.air && this.aid.target) shen.status=`照护${this.aid.target==='yu'?'俞平':'战士'} · 剩 ${this.aid.packs} 包`;
+    if(result) {
+      if(this.air) this.treatments=Object.freeze([...this.treatments,Object.freeze({tick:g.tick,...result})]);
+      info=`沈岚已为${result.candidate==='yu'?'俞平':'你'}处理伤情 +${result.amount} · 剩 ${this.aid.packs} 包`;
+    }
     return info;
   }
   debrief() {
@@ -114,7 +119,7 @@ export class Convoy {
       return `${p.name}　${crossing} · 受伤 ${log.lost} · ${log.arrived?`${action} ${(log.arrived/operation.hz).toFixed(1)} 秒`:p.hp?'未'+action:'倒下'}`;
     });
     if(this.air && this.patientAt)result.push(`张伯　背负登机 ${(this.patientAt/operation.hz).toFixed(1)} 秒`);
-    if(this.aid.treated)result.push(`沈岚处理伤情 +${this.aid.treated} · 剩余 ${this.aid.packs} 包`);
+    if(!this.air && this.aid.treated)result.push(`沈岚处理伤情 +${this.aid.treated} · 剩余 ${this.aid.packs} 包`);
     return result;
   }
   unverified(patientSeen:boolean){return !patientSeen || this.people.some(p=>!p.seen);}

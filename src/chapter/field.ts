@@ -167,7 +167,7 @@ export class ClinicRun {
       if(air.lift) {
         // The cabin is sealed. Neither the rear guard nor a queued passenger can board now.
         this.tick++;
-        if(this.tick>=dayLimit){this.end='sunset';return;}
+        if(this.tick>=dayLimit){this.convoy.aid.reset();this.end='sunset';return;}
         air.takeOff();
         if(air.clear)this.end='departed';
         return;
@@ -263,13 +263,14 @@ export class ClinicRun {
       this.lastPorch=Object.freeze({tick:this.tick,sight:porchSight(this.drone,this.doors,this.enemies,beforePhoto)});
     }
     if(this.hp===0 || this.tick>=dayLimit) {
-      air?.pruneQueue(group.people);
+      if(air){air.pruneQueue(group.people);group.aid.reset();}
       this.end=this.hp===0?'recall':'sunset';
       if(this.end==='recall')this.carrying=false;
       return;
     }
     if(air && input.departure==='confirm') {
       // Confirmation freezes the manifest that was just reviewed. Nobody can slip in this step.
+      group.aid.reset();
       air.takeOff(group.people);this.moving=false;this.notice=undefined;return;
     }
     if(handoff) {
