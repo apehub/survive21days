@@ -115,6 +115,27 @@ test('排队尊重先到、改令与步距，战士挡门提示让开，不能�
   assert.equal(air.evacuated,0);
 });
 
+test('侧门仅在战士占住接近点且队首停住时提示让路，南移六步和七步有别',()=>{
+  for(const steps of [6,7]) {
+    const g=start();g.enemies=[];g.at={x:4.98,z:20.04};
+    advance(g,steps,{dz:1});
+    const yu=g.convoy.people[0];yu.at={x:3.4,z:20};yu.seen=yu.joined=true;
+    g.step({orders:[{kind:'move',ids:['yu'],to:pad.rally}]});
+    assert.ok(yu.moving);assert.equal(yu.status,'走向侧门');
+    assert.equal(g.action,'靠近西侧踏板');
+    for(let i=0;i<24 && !yu.arrived;i++) {
+      g.step();
+      if(yu.moving || steps===7)assert.doesNotMatch(yu.status,/受阻|让出/);
+    }
+    assert.equal(yu.arrived,steps===7);
+    if(steps===6) {
+      assert.ok(!yu.moving);assert.equal(yu.status,'受阻 · 请让出踏板');
+      g.step({dz:1});assert.ok(yu.moving);assert.equal(yu.status,'走向侧门');
+      advance(g,12);assert.ok(yu.arrived);
+    }
+  }
+});
+
 test('日落不得抢登或压线算飞离，死亡先于确认与截止',()=>{
   for(const lethal of [true,false]) {
     const g=start();g.at={x:4.98,z:20};g.tick=dayLimit-2;

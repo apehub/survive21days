@@ -71,7 +71,7 @@ export class ClinicRun {
       if(this.air.drop)return '空格  跳过空投 · 落地后开始计时';
       if(this.air.lift)return '舱门已锁 · 正在飞离';
       if(this.atHatch)return this.carrying?'E  将张伯交给机组':'E  核对登机名单 · 决定是否离场';
-      if(distance(this.at,apronPoints.step)<2)return '靠近西侧踏板 · 给排队人员让路';
+      if(distance(this.at,apronPoints.step)<2)return '靠近西侧踏板';
       if(this.convoy.patientAt && !this.pendingContact && !this.nearDoor)return '返回侧门按 E 核对离场，或继续搜索';
     }
     if(this.canRelay) return 'E  在街角交接';

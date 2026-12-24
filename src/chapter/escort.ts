@@ -15,6 +15,7 @@ export interface Resident {
 const labels={follow:'跟随',hold:'原地等候',rally:'靠拢后停',move:'前往指定点'};
 const gates=Object.values(thresholds);
 const stride=2.6/operation.hz, gap=.71;
+export function occupies(at:Point,goal:Point){return distance(at,goal)<gap;}
 
 function resident(id:ResidentId,name:string,at:Point):Resident {
   return {id,name,at,hp:80,seen:false,joined:false,arrived:false,yaw:0,moving:false,
@@ -141,7 +142,7 @@ export function stepEscort(group:Resident[],hero:Point,doors:Doors,threats:reado
     }
     const to=r.to??hero, near=distance(r.at,to), direct=clinicPass(r.at,to,doors);
     const approach=r.order==='follow' || r.order==='rally';
-    const occupied=distance(hero,to)<gap || others.some(o=>distance(o.at,to)<gap);
+    const occupied=occupies(hero,to) || others.some(o=>occupies(o.at,to));
     const slot=r.slot && clinicPass(to,r.slot,doors)?r.slot:to;
     const clearGate=gates.some(g=>inGate(r.at,g) && !inGate(to,g));
     const close=approach?near<=1.08 && !clearGate:distance(r.at,slot)<.05 || (occupied && near<.9);

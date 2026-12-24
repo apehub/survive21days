@@ -1,7 +1,7 @@
 import {apronPoints as pad,clinicPass,clinicSight,type Doors,type Point} from './clinic';
 import {operation} from './mission';
 import {distance} from './pursuit';
-import type {Resident,ResidentId} from './escort';
+import {occupies,type Resident,type ResidentId} from './escort';
 
 export const duration=3*operation.hz;
 // The step centre is closer to the hull than one body radius. Approach it from the west.
@@ -60,7 +60,9 @@ export class Airlift {
     for(const p of people) {
       const index=this.queue.indexOf(p.id);
       if(index<0 || p.evading || p.hp<=0 || p.arrived)continue;
-      p.status=index?'等候登机':distance(hero,pad.step)<.95?'受阻 · 请让出踏板':p.status.includes('受阻')?p.status:'走向侧门';
+      if(index)p.status='等候登机';
+      else if(!p.moving && occupies(hero,approach))p.status='受阻 · 请让出踏板';
+      else if(!p.status.includes('受阻'))p.status='走向侧门';
     }
   }
   // Only the field simulation calls this after handling lethal hits and the daylight cutoff.
