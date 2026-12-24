@@ -1,5 +1,5 @@
 import './desk.css';
-import {exercise} from './run';
+import {exercise,type FiledReport} from './run';
 import { fieldSheet } from './field-sheet';
 import { approaches, daylight, dayLimit, initialDesk, issue, leads, operation, sites, type Desk, type Request } from './mission';
 import { durations, reaction, rehearse, type Duration } from './rehearsal';
@@ -35,6 +35,7 @@ function intel({site}:Desk) {
   const lead=leads[site];
   return `<section class="c1-info" aria-labelledby="c1-title">
     <h2 id="c1-title" tabindex="-1">先查哪一处？</h2>
+    <p class="c1-scope">仅${leads.clinic.name}可演练，${leads.house.name}、${leads.shop.name}仅供筹划。</p>
     <div class="c1-leads" role="group" aria-label="首查点">${sites.map(key=>{
       const item=leads[key];
       return `<button data-site="${key}" aria-pressed="${site===key}"><b>${item.code}</b><span>${item.name}</span><small>${item.tag}</small></button>`;
@@ -95,14 +96,20 @@ export function openDesk() {
   document.body.replaceChildren(root);
   let state: Desk=initialDesk;
   let seconds:Duration=3;
+  // Only the current signed order keeps a note. Editing a draft does not replace it.
+  let filed:FiledReport|undefined;
   function draw(focus?:string) {
     const sheet=state.stage==='order' ? order(state) : state.stage==='brief' ? brief(state,seconds) : intel(state);
-    root.innerHTML=`${header(state)}<div class="c1-body">${overview(state)}${sheet}</div>${footer(state)}`;
+    const note=state.stage==='order' && filed ? `<aside id="c1-filed-report">
+      <div class="c1-source">此前演练留报 · 内间待查<time>${daylight(filed.tick).time} · ${filed.place}</time></div>
+      <p>${filed.line}</p></aside>` : '';
+    root.innerHTML=`${header(state)}<div class="c1-body">${overview(state)}${note?`<div class="c1-signed">${sheet}${note}</div>`:sheet}</div>${footer(state)}`;
     if(focus) root.querySelector<HTMLElement>(focus)?.focus({preventScroll:true});
   }
   function apply(request:Request,focus?:string) {
     const next=issue(state,request);
     if(next===state) return;
+    if(request.type==='confirm')filed=undefined;
     state=next;
     draw(focus ?? '#c1-title');
   }
@@ -122,8 +129,12 @@ export function openDesk() {
         case 'c1-field': case 'c1-convoy': case 'c1-air':
           if(!root.hidden && state.stage==='order' && state.order.site==='clinic') {
             root.hidden=true;
+            root.querySelector('#c1-filed-report')?.remove();
             const field=button.id;
-            void exercise(state.order.mode,()=>{root.hidden=false;draw('#'+field);},field==='c1-air'?'air':field==='c1-convoy');
+            void exercise(state.order.mode,report=>{
+              if(report)filed=report;
+              root.hidden=false;draw('#'+field);
+            },field==='c1-air'?'air':field==='c1-convoy');
           }
           break;
         case 'c1-accept': apply({type:'accept'});break;
@@ -134,7 +145,10 @@ export function openDesk() {
     }
   });
   window.addEventListener('keydown',event=>{
-    if(!root.hidden && event.key==='Escape' && !event.repeat) { event.preventDefault(); apply({type:'back'}); }
+    if(root.hidden)return;
+    // Holding Enter on a field exit must not activate the newly focused exercise again.
+    if(event.repeat && (event.code==='Enter' || event.code==='NumpadEnter'))event.preventDefault();
+    if(event.key==='Escape' && !event.repeat) { event.preventDefault(); apply({type:'back'}); }
   });
   draw();
 }

@@ -27,12 +27,16 @@
 | `FIELD_PORCH=1` | H 与移动同时起步，四次分别在抵近、抵近后、收讯、收讯后按 G。对照门廊快照、悬停噪声、追击标签首帧、窗讯与暂停时效。 |
 | `FIELD_AID=1` | 实际受击两次，照护到 97% 后暂停、移动打断。比较先派医护与停步用完两包的生命、首伤、战报和飞离时刻。 |
 | `FIELD_AID_STRESS=1` | 同局用完两包，俞平危急时开战术暂停并取消，核对五条首次险情；俞平倒下，沈岚与张伯飞离，核对回执与实际名单。 |
+| `FIELD_WITNESS=1` | 同一路线比较仅选方向和实际派遣。再带俞平离场两次，对照普通返回、主动留报，核查失焦、复演、弃改和替换行动单。 |
+| `FIELD_WITNESS_RETURN=1` | 从同一份一人登机名单折返，观察第 791～793 步口述和目击名单如何变化；两人先登，背第三人交机，三人飞离后不再提供待查留报。 |
 
 **蜂鸟 · 空运演练**：按 H 查门廊，抵近时记下东侧街面的一次观察，显示 6 实秒。时间是拍摄时刻，并非实时追踪；厢车后、西侧和室内未核实。继续悬停满 2 实秒另报侧窗疑点，噪声可能惊动感染者。按 G 可提前召回，已用架次不退。
 
 **沈岚 · 空运演练**：当面接应后，受伤的战士或已接应的俞平可以靠近沈岚，双方在无遮挡处停步 1.5 实秒。沈岚有两包药，同时够得着两名伤者时先照护俞平。背着张伯也能停步接受照护。看沈岚姓名下的对象、进度和余包；移动或遇袭会中断，未完成不耗包。暂停和战报按人记录每次实际恢复，不从累计受伤里扣除。
 
-**策略复跑**：分别运行 `node --import tsx tools/airlift-trials.ts`、`node --import tsx tools/escort-warning-trials.ts`、`node --import tsx tools/escort-route-trials.ts`、`node --import tsx tools/porch-trials.ts`、`node --import tsx tools/aid-trials.ts`。这些是指定输入的对照，不是随机通关率或真人评测。结论、失败路线和控制条件见[产品评审第 09～14 节](docs/product-review.md)。
+**俞平 · 空运演练**：在前厅按 E 接应后，Esc 可重读他的原话，选「追查内间」或「先去河堤」。这只改变你自己的指引，不替你下令。到踏板核对时还可返回诊所追查；见到内间任一当事人就算口述已有印证，不等于已经接应或搜清。若飞离时仍待查，在战报选「留报并返回行动单」才会把原话记在本页原单旁。复演不继承上局情报；放弃改单保留记录，换单或刷新清除。
+
+**策略复跑**：分别运行 `node --import tsx tools/airlift-trials.ts`、`node --import tsx tools/escort-warning-trials.ts`、`node --import tsx tools/escort-route-trials.ts`、`node --import tsx tools/porch-trials.ts`、`node --import tsx tools/aid-trials.ts`、`node --import tsx tools/witness-trials.ts`。这些是指定输入的对照，不是随机通关率或真人评测。结论、失败路线和控制条件见[产品评审第 09～15 节](docs/product-review.md)。
 
 ## 旧七站基线与回归操作
 

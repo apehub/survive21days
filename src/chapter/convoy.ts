@@ -50,9 +50,14 @@ export class Convoy {
     return this.people.filter(p=>needsContact(p) && distance(at,p.at)<=1.35 && clinicSight(at,p.at,doors))
       .sort((a,b)=>distance(at,a.at)-distance(at,b.at))[0];
   }
+  private yuStatement?:Readonly<{tick:number;place:string;line:string}>;
+  get yuWitness(){return this.yuStatement;}
   contact(p:Resident,tick:number) {
     p.joined=true;this.log[p.id].joined=tick;
-    return p.id==='yu'?'俞平：“我在门边等你。里面还有人。”':lampWitness;
+    if(p.id!=='yu')return lampWitness;
+    const line='俞平：“我在门边等你。里面还有人。”';
+    if(this.air)this.yuStatement??=Object.freeze({tick,place:residentPlace(p),line});
+    return line;
   }
   get lampRecord():Readonly<{witness:string;reply:string}> {
     const witness=this.air && this.log.shen.joined?lampWitness:'';

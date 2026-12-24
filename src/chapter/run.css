@@ -54,6 +54,24 @@
   #c1-overlay:has(#c1-care) :is(.flight-log,#c1-incidents,#c1-care){margin-block:5px}
   #c1-overlay:has(#c1-care) dl{row-gap:2px;padding-block:5px}
 }
+#c1-overlay #c1-scope{margin-bottom:9px;color:#c8d9d7;font-size:14px}
+#c1-overlay:has(#c1-yu-report)>div{width:min(704px,94vw)}
+#c1-yu-report{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin:8px 0;font-size:15px;color:#f6f0dd}
+#c1-yu-report b{font-size:14px;font-variant-numeric:tabular-nums;color:var(--amber)}
+#c1-yu-report span{margin-left:auto;color:var(--mint);font-size:14px}
+#c1-overlay:has(#c1-yu-report) .field-choices{gap:10px;flex-wrap:wrap}
+#c1-overlay .field-choices :is(#c1-track-clinic,#c1-track-heli,#c1-backtrack,#c1-file-report){border-color:var(--mint);color:var(--mint)}
+#c1-overlay .field-choices :is(#c1-track-clinic,#c1-track-heli,#c1-backtrack,#c1-file-report):is(:hover,[aria-pressed=true]){color:#122328;background:var(--mint)}
+@media(max-height:850px){
+  #c1-overlay:has(#c1-yu-report)>div{padding:12px 24px}
+  #c1-overlay:has(#c1-yu-report) h2{font-size:24px;margin:3px 0 6px}
+  #c1-overlay:has(#c1-yu-report) #c1-details{font-size:14px;line-height:1.4}
+  #c1-overlay:has(#c1-yu-report) .flight-summary{padding:4px 0}
+  #c1-overlay:has(#c1-yu-report) .roster{margin:6px 0;padding:6px 12px;line-height:1.45}
+  #c1-overlay:has(#c1-yu-report) :is(.flight-log,#c1-incidents,#c1-care,#c1-yu-report){margin-block:6px;font-size:14px}
+  #c1-overlay:has(#c1-yu-report) dl{margin:6px 0;padding:5px 0;row-gap:2px}
+  #c1-overlay:has(#c1-yu-report) .field-choices{margin-top:8px}
+}
 #c1-fieldview :is(button,small){font:inherit;letter-spacing:.02em}
 #c1-fieldview button{color:#e4f1eb;cursor:pointer;background:var(--field);padding:10px 16px;border:1px solid #91b6b5a6;pointer-events:auto;border-radius:2px;line-height:1.4}
 #c1-fieldview button:hover,#c1-fieldview button:focus-visible{border-color:var(--amber);color:var(--amber);outline:none}

@@ -41,14 +41,17 @@ function departureAdvice(check:NonNullable<ClinicRun['departureCheck']>) {
   return advice.join('\n');
 }
 
-export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=false) {
+export type FiledReport=NonNullable<ClinicRun['yuReport']>;
+type Route='clinic'|'heli';
+
+export async function exercise(mode:Approach,exit:(report?:FiledReport)=>void,crew:boolean|'air'=false) {
   const root=document.createElement('section');root.id='c1-fieldview';
   root.innerHTML=`<div id="c1-scene"></div><div id="c1-loading">正在载入北街诊所…</div>${hud}`;
   document.body.append(root);
   const el=(q:string)=>root.querySelector<HTMLElement>(q)!;
   const $=(id:string)=>el('#c1-'+id);
   const abort=new AbortController(),options={signal:abort.signal};
-  let g=new ClinicRun(mode,crew);
+  let g=new ClinicRun(mode,crew),route:Route|undefined;
   if(crew) text(el('.field-job small'),g.air?'第七小队　/　诊所 → 河堤':'第七小队　/　北街诊所 · 队尾过街');
   let view:Awaited<ReturnType<typeof stage>>;
   try {view=await stage($('scene'),g.enemies.length,!!g.air);}
@@ -126,6 +129,8 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
     view.draw(g);
     const d=g.drone,light=clinicLight(g.at),c=g.combat,ammo=c[c.weapon];
     const clock=daylight(g.tick),hover=d.phase==='scan',air=g.air;
+    if(route && (air?.lift || g.end || g.yuReport?.corroborated!==false))route=undefined;
+    const track=air?.ready?route:undefined;
     const showTime=air && !g.end && !air.drop && (g.atHatch || clock.remaining<=2*duration/hz);
     const afterHandoff=air && !air.lift && !g.end && !!g.convoy.patientAt;
     const check=showTime || afterHandoff?g.departureCheck:undefined;
@@ -147,7 +152,10 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
       const lead=team.find(p=>p.seen && !p.joined && g.visible(p.at));
       let task=g.carrying?(air?'背张伯到河堤西侧舱门':'把张伯送到街角'):lead?`接应${lead.name}`:g.convoy.patientAt?'核对仍在现场的人':g.seen?'安排过街，再转移张伯':met?'查找内间的灯光':'核实诊所求救信号';
       let hint=active.length?'T 登机 / Tab 指挥':'西侧踏板按 E';
-      if(afterHandoff && check) {
+      if(track) {
+        task=track==='heli'?'先去河堤 · 西侧舱门':light==='inside'?'追查内间 · 俞平口述':'返回诊所 · 追查内间';
+        hint=rear?task:'Esc 可改指引';
+      } else if(afterHandoff && check) {
         const visible=(g.pendingContact ?? lead)?.name;
         const missing=check.meet.find(p=>p.name===visible) ?? check.meet[0];
         if(missing) {
@@ -189,7 +197,7 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
     el('#c1-health i').style.width=(g.hp/1.2)+'%';
     text(el('#c1-gun strong'),`${c.weapon==='rifle'?'步枪':'手枪'}　${ammo.mag} / ${ammo.reserve}`);
     text(el('#c1-gun small'),c.reload?'装填 '+(c.reload/hz).toFixed(1)+' 秒':!ammo.mag?'空仓 · R 装填':g.carrying?'副武器锁定　R 装填':'Q 换枪　R 装填　右键近战');
-    text($('notice'),g.notice?.text??'');text($('action'),g.action);
+    text($('notice'),g.notice?.text??'');text($('action'),g.actionFor(track));
     $('hud').classList.toggle('hurt',g.hurt>0);$('health').classList.toggle('critical',g.hp<40);
     $('aim').hidden=!cursor; $('aim').classList.toggle('hit',!!g.flash?.hit && g.tick-g.flash.tick<5);
     if(cursor) { $('aim').style.left=cursor.x+'px';$('aim').style.top=cursor.y+'px'; }
@@ -197,7 +205,7 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
       e.alert.intent==='investigate'?'循声调查':e.alert.intent==='search'?'搜索':reaction[e.alert.level],
       e.alert.level>=2?'warn':'quiet',e.alert.level===0?1.48:2.02,e.hp>0 && g.visible(e.at)));
     // On a return trip, guide to a public entrance, not a person's coordinates behind a wall.
-    const toHeli=air && !revisit && (g.carrying || !!g.convoy.patientAt || distance(g.at,apronPoints.step)<5);
+    const toHeli=track ? track==='heli' : air && !revisit && (g.carrying || !!g.convoy.patientAt || distance(g.at,apronPoints.step)<5);
     const toPatient=g.seen && !g.convoy.patientAt;
     const focus=toHeli?apronPoints.step:g.carrying?relay:toPatient?g.patient:g.at.z<0?thresholds.rear:thresholds.front;
     const label=toHeli?'西侧舱门':g.carrying?'街角接力':toPatient?'张伯':focus===thresholds.rear?'后门':'正门';
@@ -208,9 +216,45 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
   function flush() {
     keys.clear();shot=swing=false;tap={};acc=0;last=undefined;cursor=undefined;
   }
+  function leave(report?:FiledReport) {
+    abort.abort();cancelAnimationFrame(frame);view.dispose();root.remove();exit(report);
+  }
+  function canChoose(button:HTMLElement) {
+    return paused && !lost && !document.hidden && document.hasFocus() && button.isConnected;
+  }
+  function showReport(list:HTMLElement,review:boolean) {
+    const report=g.yuReport;
+    if(!report)return;
+    const record=document.createElement('div'),source=document.createElement('b'),status=document.createElement('span');
+    record.id='c1-yu-report';
+    source.textContent=`${daylight(report.tick).time} · ${report.place}`;
+    status.textContent=report.corroborated?'已有目击':'内间待查';
+    record.append(source,report.line,status);list.after(record);
+    if(!report.corroborated && !g.end && (review || g.air?.ready)) {
+      const choice=(id:string,label:string,target:Route)=>{
+        const button=document.createElement('button');button.id='c1-'+id;button.textContent=label;
+        button.setAttribute('aria-describedby',record.id);
+        if(!review)button.setAttribute('aria-pressed',String(route===target));
+        button.onclick=()=>{
+          if(!canChoose(button))return;
+          route=target;pause(false);paint();
+        };
+        $('restart').before(button);
+      };
+      if(review)choice('backtrack','返回诊所追查','clinic');
+      else {
+        choice('track-clinic','追查内间','clinic');choice('track-heli','先去河堤','heli');
+      }
+    } else if(g.canFileYuReport && !document.hidden && document.hasFocus()) {
+      const file=document.createElement('button');file.id='c1-file-report';file.textContent='留报并返回行动单';
+      file.setAttribute('aria-describedby',record.id);
+      file.onclick=()=>{if(canChoose(file) && g.canFileYuReport)leave(report);};
+      $('leave').after(file);
+    }
+  }
   function pause(value:boolean) {
     orders?.cancel();pending.length=0;paused=value;flush();$('overlay').hidden=!paused;$('hud').inert=paused;
-    $('stop')?.remove();$('depart')?.remove();
+    for(const id of ['stop','depart','track-clinic','track-heli','backtrack','file-report'])$(id)?.remove();
     if(!paused) {
       if(g.air?.review)g.step({departure:'cancel'});
       $('details').replaceChildren();
@@ -221,7 +265,8 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
     if(check) {
       const {boarded,outside,waiting,remainingTicks,canFinish}=check;
       text($('result'),'离场前核对 · 河堤待命机');
-      $('details').innerHTML=`<div class="flight-summary"><b>已登机 ${boarded} 人</b>
+      $('details').innerHTML=`<div id="c1-scope">全镇登记失联 ${operation.registered} 人（非存活数） · 本次仅核对北街诊所</div>
+        <div class="flight-summary"><b>已登机 ${boarded} 人</b>
         <span class="${outside?'pending':''}">已接应未登机 ${outside} 人 · 其中排队 ${waiting} 人</span></div>
         <div class="roster"></div>
         <div id="c1-deadline" class="${canFinish?'':'late'}">
@@ -230,14 +275,15 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
         </div>
         <p>确认后立即关舱，不再接人。</p><p id="c1-advice"></p>
         <small>Esc / 空格 取消　·　Tab 切换　·　Enter 选择</small>`;
-      el('.roster').innerText=g.ledger.join('\n');
+      const list=el('.roster');list.innerText=g.ledger.join('\n');
+      showReport(list,true);
       text($('advice'),departureAdvice(check));
       const depart=document.createElement('button');depart.id='c1-depart';
       depart.textContent=boarded?`确认起飞 · ${boarded} 人`:'确认空载离场';
       depart.setAttribute('aria-describedby','c1-deadline');
       el('.field-choices').append(depart);
       depart.onclick=()=>{
-        if(!g.air?.review || lost || !paused || !depart.isConnected || document.hidden)return;
+        if(!g.air?.review || !canChoose(depart))return;
         g.step({departure:'confirm'});pause(false);paint();if(g.end)pause(true);
       };
       $('resume').hidden=false;$('restart').hidden=$('leave').hidden=true;$('resume').focus();return;
@@ -293,6 +339,7 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
           }
           list.after(log);
         }
+        showReport(list,false);
       } else if(!ended) {
         const help=el('#c1-details p');
         help.textContent='E 接应后原地等候。Z 跟随，X 等候，C 靠拢，V 点地，T 前往街角。Tab 单独指挥；让出门洞，掩护队尾。';
@@ -339,14 +386,14 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
     // A held Enter must never activate a button that appeared after the original keydown.
     const enter=e.code==='Enter' || e.code==='NumpadEnter';
     if(enter && e.repeat){e.preventDefault();return;}
-    if(paused && g.air?.review && !lost && (enter || e.code==='Tab')) {
+    if(paused && !lost && (enter || e.code==='Tab') && (g.air?.review || $('yu-report'))) {
       if(e.ctrlKey || e.metaKey || e.altKey || e.isComposing){if(enter)e.preventDefault();return;}
       e.preventDefault();
-      if(e.repeat || document.hidden)return;
-      const resume=$('resume'),depart=$('depart'),focused=document.activeElement;
-      if(enter) {
-        if(focused===depart)depart.click();else if(focused===resume)resume.click();
-      } else (focused===resume?depart:resume).focus();
+      if(e.repeat || document.hidden || !document.hasFocus())return;
+      const buttons=[...el('.field-choices').querySelectorAll<HTMLButtonElement>('button:not([hidden])')];
+      const index=buttons.findIndex(b=>b===document.activeElement);
+      if(enter)buttons[index]?.click();
+      else buttons[index<0?0:(index+buttons.length+(e.shiftKey?-1:1))%buttons.length].focus();
       return;
     }
     if(!paused && g.air && !g.air.ready) {
@@ -368,16 +415,20 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
   window.addEventListener('keyup',e=>keys.delete(e.code),options);
   window.addEventListener('resize',()=>{view.size(); if(!lost) paint();},options);
   function suspend() {
-    // Keep a pending review frozen but replace its button, discarding any unfinished click and refocusing cancel.
-    if(!paused || (g.air?.review && !lost))pause(true);
+    // A partially pressed route, departure or filing button must not survive a focus change.
+    if(!paused || (!lost && (g.air?.review || $('yu-report'))))pause(true);
+  }
+  function refocus() {
+    if(paused && !lost && g.canFileYuReport && !$('file-report'))pause(true);
   }
   window.addEventListener('blur',suspend,options);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();},options);
+  window.addEventListener('focus',refocus,options);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();else refocus();},options);
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault(); lost=true;pause(true);},options);
   canvas.addEventListener('webglcontextrestored',()=>{lost=false;paint();pause(true);},options);
   $('pause').onclick=()=>pause(true);$('resume').onclick=()=>pause(false);
-  $('restart').onclick=()=>{g=new ClinicRun(mode,crew);pause(false);paint();};
-  $('leave').onclick=()=>{abort.abort();cancelAnimationFrame(frame);view.dispose();root.remove();exit();};
+  $('restart').onclick=()=>{route=undefined;g=new ClinicRun(mode,crew);pause(false);paint();};
+  $('leave').onclick=()=>leave();
   $('loading').remove();paint();$('hud').hidden=false;canvas.focus();
   if(document.hidden)pause(true);
   frame=requestAnimationFrame(loop);

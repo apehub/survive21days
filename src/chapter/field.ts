@@ -48,6 +48,15 @@ export class ClinicRun {
     return p && (!this.canLift || distance(this.at,p.at)<distance(this.at,this.patient))?p:undefined;
   }
   get ledger() {return this.convoy.ledger(this.seen,!!this.report.firstLift,this.patient);}
+  get yuReport() {
+    const source=this.convoy.yuWitness;
+    if(!source)return undefined;
+    const corroborated=this.seen || this.convoy.people.some(p=>p.id==='shen' && p.seen);
+    return Object.freeze({...source,corroborated});
+  }
+  get canFileYuReport() {
+    return this.end==='departed' && this.air?.clear===true && this.yuReport?.corroborated===false;
+  }
   get departureCheck() {
     const {air,convoy}=this;
     if(!air)return undefined;
@@ -74,12 +83,14 @@ export class ClinicRun {
   }
   get canLift() { return !this.convoy.patientAt && !this.carrying && this.seen && distance(this.at,this.patient)<=1.12 && this.visible(this.patient); }
   get canRelay() { return this.carrying && (this.air?this.atHatch:distance(this.at,relay)<1.4); }
-  get action() {
+  get action(){return this.actionFor();}
+  actionFor(track?:'clinic'|'heli') {
+    const route=track && this.air?.ready && !this.end && this.yuReport?.corroborated===false?track:undefined;
     if(this.air) {
       if(this.air.drop)return '空格  跳过空投 · 落地后开始计时';
       if(this.air.lift)return '舱门已锁 · 正在飞离';
       if(this.atHatch)return this.carrying?'E  将张伯交给机组':'E  核对登机名单 · 决定是否离场';
-      if(distance(this.at,apronPoints.step)<2)return '靠近西侧踏板';
+      if(route!=='clinic' && distance(this.at,apronPoints.step)<2)return '靠近西侧踏板';
     }
     if(this.canRelay) return 'E  在街角交接';
     const contact=this.pendingContact;
@@ -94,8 +105,9 @@ export class ClinicRun {
     if(lead)return `靠近${lead.name} · E 接应`;
     if(this.air && this.convoy.patientAt)return '返回侧门按 E 核对离场';
     if(this.seen) return '靠近伤员 · E 背起';
+    if(route==='heli')return '前往河堤 · 西侧踏板';
     if(clinicLight(this.at)==='inside') return this.at.z>.8?'前厅 · 从左侧缺口深入':'查找呼救者 · 注意药柜背面';
-    return 'WASD 移动　靠近入口按 E';
+    return route==='clinic'?'返回诊所 · 靠近入口':'WASD 移动　靠近入口按 E';
   }
   private tell(text:string,priority=1,ticks=74) {
     if(!this.notice || this.notice.until<=this.tick || this.notice.priority<=priority)

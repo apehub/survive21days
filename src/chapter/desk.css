@@ -34,7 +34,11 @@ body.chapter-desk{margin:0;background:#0d191d;color:#eceee4;font:16px/1.5 'Micro
 .c1-info{min-width:0;padding-left:var(--gap);border-left:1px solid var(--line)}
 #c1-desk h2{font-size:clamp(23px,2.1vw,35px);font-weight:600;line-height:1.4;margin-bottom:clamp(12px,2.5vh,28px)}
 .c1-info h2 span{color:var(--quiet);font-weight:400;font-size:.7em}
+#c1-desk .c1-scope{color:var(--amber);font-size:14px;margin:0 0 12px}
 .c1-leads{display:grid;gap:7px}
+.c1-signed{min-width:0}
+#c1-filed-report{margin:12px 0 0 var(--gap);padding:10px 12px;border-left:3px solid var(--amber);background:#263639;font-size:15px}
+#c1-filed-report .c1-source{color:var(--amber);flex-wrap:wrap;margin-bottom:4px}
 #c1-desk .c1-leads button,#c1-desk .c1-options button,#c1-desk .c1-length button{border:1px solid var(--line);background:#213236;color:#e7eee7}
 #c1-desk .c1-leads button{padding:10px 14px;min-height:clamp(49px,7.6vh,69px);display:flex;align-items:center;gap:14px;font-weight:600;font-size:clamp(16px,1.36vw,21px)}
 #c1-desk .c1-leads b{border:1px solid #79908b;width:28px;line-height:26px;color:var(--mint)}
@@ -82,6 +86,9 @@ body.chapter-desk{margin:0;background:#0d191d;color:#eceee4;font:16px/1.5 'Micro
   .c1-options{margin:12px 0 8px}.c1-sim{padding:12px 0;margin:10px 0}
   .c1-scale{margin:10px 0 4px}.c1-length{margin:9px 0}.c1-route li{padding:11px 0}
   #c1-desk .c1-foot button{padding:10px 16px}.c1-source{font-size:14px}
+  #c1-desk .c1-signed .c1-route{margin-top:8px}
+  .c1-signed .c1-route li{padding:6px 0}
+  #c1-filed-report{margin-top:6px;font-size:14px;padding:8px 10px}
 }
 @media(max-width:860px){
   #c1-desk .c1-mast{flex-wrap:wrap;padding:14px 0;gap:12px}.c1-mast ol{order:3;width:100%;justify-content:space-between}.c1-mast li{padding:4px 0}
