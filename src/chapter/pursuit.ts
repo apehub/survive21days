@@ -1,6 +1,6 @@
 import {alertStats, createAlert, type Alert, type AlertInput} from './alert';
-import {clinicLight, clinicPass, clinicPath, clinicSight, type Doors, type Point} from './clinic';
-import {senseClinic} from './clinic-sense';
+import {clinicLight, clinicPass, clinicPath, type Doors, type Point} from './clinic';
+import {senseClinicGroup} from './clinic-sense';
 import {operation} from './mission';
 
 export function distance(a:Point,b:Point) { return Math.hypot(b.x-a.x,b.z-a.z); }
@@ -40,27 +40,33 @@ function steer(w:Walker,goal:Point,doors:Doors,speed:number) {
 }
 
 export function pursue(w:Walker,hero:Point,doors:Doors,sounds:AlertInput['sounds']):number {
+  return pursueGroup(w,[hero],doors,sounds).damage;
+}
+
+// Only a successful strike reports an index into this step's candidate list.
+export function pursueGroup(w:Walker,people:readonly Point[],doors:Doors,sounds:AlertInput['sounds']):{damage:number;index?:number} {
   w.moving=false;
-  if(w.hp<=0) return 0;
+  if(w.hp<=0) return {damage:0};
   w.cooldown=Math.max(0,w.cooldown-1); w.hit=Math.max(0,w.hit-1);
   w.swing=Math.max(0,w.swing-1); w.retry=Math.max(0,w.retry-1); w.winded=Math.max(0,w.winded-1);
-  w.alert=senseClinic(w.alert,w.at,doors,[hero],sounds);
-  const {level,intent,target}=w.alert;
+  const {alert,index}=senseClinicGroup(w.alert,w.at,doors,people,sounds);
+  w.alert=alert;
+  const {level,intent,target}=alert;
   if(level!==3) w.burst=0;
-  if(!target) { w.checked=undefined; w.path=[]; return 0; }
+  if(!target) { w.checked=undefined; w.path=[]; return {damage:0}; }
   const d=distance(w.at,target);
   if(d>.001) w.yaw=heading(w.at,target);
   const stats=alertStats(level,clinicLight(w.at));
-  if(intent==='chase' && d<=1.03 && clinicSight(w.at,hero,doors)) {
-    if(w.cooldown || w.winded || !stats.attackTicks) return 0;
+  if(index!==undefined && d<=1.03) {
+    if(w.cooldown || w.winded || !stats.attackTicks) return {damage:0};
     w.cooldown=stats.attackTicks; w.swing=9;
-    return stats.damage;
+    return {damage:stats.damage,index};
   }
-  if(d<.1 || w.swing>0) return 0;
+  if(d<.1 || w.swing>0) return {damage:0};
   const run=intent==='chase' || level===3;
   steer(w,target,doors,run && !w.winded?stats.run:stats.walk);
   if(w.moving && level===3 && !w.winded && ++w.burst>=hz*2) {
     w.burst=0; w.winded=hz;
   }
-  return 0;
+  return {damage:0};
 }

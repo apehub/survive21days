@@ -3,18 +3,25 @@ import { clinicLight, clinicSight, type Doors, type Point } from './clinic';
 
 const sightRange = 8;
 
-// Only visible positions may reach the alert model. Candidates can include the
-// operator and residents; a louder drone is a sound, never a human sighting.
 export function senseClinic(state: Alert, at: Point, doors: Doors,
   people: readonly Point[], sounds: AlertInput['sounds'] = []): Alert {
-  let nearest: Point | undefined;
+  return senseClinicGroup(state, at, doors, people, sounds).alert;
+}
+
+// The index belongs only to this tick's sighting, never to sound or memory.
+export function senseClinicGroup(state: Alert, at: Point, doors: Doors,
+  people: readonly Point[], sounds: AlertInput['sounds']): {alert: Alert; index?: number} {
+  let index: number | undefined;
   let best = sightRange;
-  for (const person of people) {
+  for (let i = 0; i < people.length; i++) {
+    const person = people[i];
     const distance = Math.hypot(person.x - at.x, person.z - at.z);
-    if (distance > best || (distance === best && nearest)) continue;
+    if (distance > best || (distance === best && index !== undefined)) continue;
     if (!clinicSight(at,person,doors)) continue;
-    nearest = person;
+    index = i;
     best = distance;
   }
-  return advanceAlert(state, {at, light:clinicLight(at), sounds, visible:nearest});
+  const visible = index === undefined ? undefined : people[index];
+  const alert = advanceAlert(state, {at, light:clinicLight(at), sounds, visible});
+  return alert.intent === 'chase' ? {alert, index} : {alert};
 }
