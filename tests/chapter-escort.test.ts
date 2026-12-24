@@ -18,7 +18,7 @@ function walk(group:Resident[],steps:number,doors=front,at=hero) {
 
 test('居民须当面接应；未接应、已交接或倒下不能接令和自主走动',()=>{
   const group=createResidents(),[yu,shen]=group;
-  assert.deepEqual(group.map(p=>[p.name,p.hp,p.at]),[['俞平',80,{x:-2.65,z:3.35}],['沈岚',80,{x:1.65,z:-1.3}]]);
+  assert.deepEqual(group.map(p=>[p.name,p.hp,p.at]),[['俞平',80,{x:-2.65,z:3.35}],['沈岚',80,{x:1.65,z:-.5}]]);
   yu.seen=true;
   const initial=structuredClone(group);
   stepEscort(group,yu.at,front,[{hp:100,alert:{level:3},at:{x:-2,z:3}}]);

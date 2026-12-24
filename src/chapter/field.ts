@@ -1,18 +1,20 @@
 import {clinicLight,clinicPass,clinicPoints,clinicSight,thresholds,type Doors,type Point} from './clinic';
 import {operation,dayLimit,type Approach} from './mission';
-import {distance,heading,pursue,walker} from './pursuit';
+import {distance,heading,pursueGroup,walker} from './pursuit';
+import {Convoy,inField,streetRelay} from './convoy';
+import type {Directive} from './escort';
 import {createCombat,stepCombat} from './combat';
 import {createDrone,stepDrone} from './drone';
 
 const hz=operation.hz;
-export const relay:Point={x:-7,z:10};
+export const relay=streetRelay;
 const doors=['front','rear'] as const;
 const names={front:'正门',rear:'后门'};
 const positions=[{x:-2.5,z:8.75},{x:7.5,z:7},{x:3.6,z:-9.4},{x:-8,z:-2.8}];
 export type Input={dx?:number;dz?:number;aim?:Point;sprint?:boolean;interact?:boolean;lower?:boolean;
-  shoot?:boolean;melee?:boolean;reload?:boolean;swap?:boolean;drone?:'north'|'porch'};
+  shoot?:boolean;melee?:boolean;reload?:boolean;swap?:boolean;drone?:'north'|'porch';orders?:readonly Directive[];standDown?:boolean};
 type Sound={at:Point;power:number;radius:number};
-type End='recall'|'sunset'|'relay';
+type End='recall'|'sunset'|'relay'|'standDown';
 type Notice={text:string;until:number;priority:number};
 export class ClinicRun {
   tick=0;
@@ -26,21 +28,33 @@ export class ClinicRun {
   report={stepsCarried:0,shots:0,swings:0,hits:0,damage:0,firstPursuit:0,met:0,firstLift:0};
   flash?:{action:'rifle'|'pistol'|'melee';at:Point;to:Point;tick:number;hit:boolean};
   private pace=0;
-  constructor(readonly approach:Approach='foot') {}
+  readonly convoy:Convoy;
+  constructor(readonly approach:Approach='foot',crew=false) {this.convoy=new Convoy(crew);}
+  get contact() {return this.convoy.near(this.at,this.doors);}
+  get pendingContact() {
+    const p=this.contact;
+    return p && (!this.canLift || distance(this.at,p.at)<distance(this.at,this.patient))?p:undefined;
+  }
+  get ledger() {return this.convoy.ledger(this.seen,!!this.report.firstLift);}
 
   visible(p:Point) { return distance(this.at,p)<=11 && clinicSight(this.at,p,this.doors); }
   get nearDoor() {
     return doors.find(k=>distance(this.at,thresholds[k])<=1.42 &&
       clinicSight(this.at,thresholds[k],{...this.doors,[k]:true}));
   }
-  get canLift() { return !this.carrying && this.seen && distance(this.at,this.patient)<=1.12 && this.visible(this.patient); }
+  get canLift() { return !this.convoy.patientAt && !this.carrying && this.seen && distance(this.at,this.patient)<=1.12 && this.visible(this.patient); }
   get canRelay() { return this.carrying && distance(this.at,relay)<1.4; }
   get action() {
     if(this.canRelay) return 'E  在街角交接';
+    const contact=this.pendingContact;
+    if(contact) return `E  接应${contact.name} · 先原地等候`;
     if(this.canLift) return 'E  背起张伯 · 切换手枪';
     const gate=this.nearDoor;
     if(gate) return `E  ${this.doors[gate]?'关':'开'}${names[gate]}`;
     if(this.carrying) return 'F  放下伤员 · 负重步伐会惊动近处';
+    if(this.convoy.patientAt) return '查找队尾 · Esc 核对交接并收队';
+    const lead=this.convoy.people.find(p=>p.seen && !p.joined && this.visible(p.at));
+    if(lead)return `靠近${lead.name} · E 接应`;
     if(this.seen) return '靠近伤员 · E 背起';
     if(clinicLight(this.at)==='inside') return this.at.z>.8?'前厅 · 从左侧缺口深入':'查找呼救者 · 注意药柜背面';
     return 'WASD 移动　靠近入口按 E';
@@ -52,7 +66,8 @@ export class ClinicRun {
   private operate(gate:keyof Doors,sounds:Sound[]) {
     const next={...this.doors,[gate]:!this.doors[gate]};
     const footprints=[this.at,...this.enemies.filter(e=>e.hp>0).map(e=>e.at)];
-    if(!this.carrying) footprints.push(this.patient);
+    if(!this.carrying && !this.convoy.patientAt) footprints.push(this.patient);
+    footprints.push(...this.convoy.people.filter(p=>p.hp && !p.arrived).map(p=>p.at));
     if(footprints.some(p=>!clinicPass(p,p,next))) {
       this.tell('门口有人 · 让出门槛后再关门',3); return;
     }
@@ -66,7 +81,8 @@ export class ClinicRun {
       const a=this.yaw+angle;
       const p={x:this.at.x+.88*Math.sin(a),z:this.at.z+.88*Math.cos(a)};
       if(!clinicPass(this.at,p,this.doors) || doors.some(k=>distance(p,thresholds[k])<.78) ||
-          this.enemies.some(e=>e.hp>0 && distance(p,e.at)<1.6)) continue;
+          this.enemies.some(e=>e.hp>0 && distance(p,e.at)<1.6) ||
+          this.convoy.people.some(r=>!r.arrived && distance(p,r.at)<.72)) continue;
       this.patient=p; this.carrying=false; this.tell('已放下张伯 · 仍需转移',2); return;
     }
     this.tell('附近没有安全落脚点 · 仍在背负',3);
@@ -84,6 +100,10 @@ export class ClinicRun {
       if(!clinicPass(this.at,p,this.doors)) continue;
       const blocked=this.enemies.some(e=>e.hp>0 && distance(p,e.at)<.63 && distance(p,e.at)<distance(this.at,e.at));
       if(blocked) { sounds.push({at:{...this.at},power:28,radius:2}); continue; }
+      // Civilians share the same lane. Never push a waiting resident through a wall.
+      if(this.convoy.people.some(r=>r.hp && !r.arrived && distance(p,r.at)<Math.min(.68,distance(this.at,r.at)))) {
+        this.tell('同行者挡路 · 请绕行或指挥让路',1,24);continue;
+      }
       this.at=p; this.moving=true;
       if(!input.aim) this.yaw=Math.atan2(i,j);
       sounds.push({at:p,power:(sprint?25:5)/hz,radius:sprint?9:6});
@@ -94,6 +114,7 @@ export class ClinicRun {
   }
   step(input:Input={}) {
     if(this.end) return;
+    if(input.standDown && this.convoy.enabled) {this.end='standDown';return;}
     this.tick++;
     const sounds:Sound[]=[];
     if(this.notice && this.tick>=this.notice.until) this.notice=undefined;
@@ -109,11 +130,19 @@ export class ClinicRun {
       this.seen=true; this.report.met=this.tick;
       this.tell('张伯：“我走不了。你背得动我吗？”',2,108);
     }
+    for(const p of this.convoy.people) {
+      if(!p.seen && this.visible(p.at)) {
+        p.seen=true;this.explored[p.at.z>.8?'lobby':'ward']=true;
+        this.tell(`${p.name} · ${p.id==='yu'?'前厅发现一名居民':'灯旁有一名医护'}，靠近按 E 接应`,2);
+      }
+    }
     let handoff=false;
     if(input.lower && this.carrying) this.lower();
     else if(input.interact) {
       const gate=this.nearDoor;
+      const person=this.pendingContact;
       if(this.canRelay) handoff=true;
+      else if(person) this.tell(this.convoy.contact(person,this.tick),3,110);
       else if(this.canLift) {
         this.carrying=true; this.onBed=false; this.report.firstLift||=this.tick;
         this.tell('外骨骼承重 · 仅能用手枪，往西南街角走',3,96);
@@ -148,15 +177,33 @@ export class ClinicRun {
       }
       this.flash={action:shot.action,at:{...this.at},to:{...to},tick:this.tick,hit:!!target};
     }
+    const group=this.convoy;
+    if(group.enabled) {
+      const message=group.advance(this,input.orders??[],sounds);
+      if(message)this.tell(message,3);
+    }
+    let hurt=false;
     for(const e of this.enemies) {
-      const damage=pursue(e,this.at,this.doors,sounds);
+      const active=group.people.filter(inField);
+      const {damage,index}=pursueGroup(e,[this.at,...active.map(p=>p.at)],this.doors,sounds);
       if(e.alert.intent==='chase' && e.hp>0) this.report.firstPursuit||=this.tick;
-      if(!damage) continue;
+      if(!damage || index===undefined) continue;
+      hurt=true;
+      if(index>0) {this.tell(group.wound(active[index-1],damage,this.tick),4,48);continue;}
       this.report.damage+=Math.min(this.hp,damage); this.hp=Math.max(0,this.hp-damage);
       this.hurt=9; this.tell(`遭到攻击 · 生命 −${damage}`,4,30);
+      if(!this.hp)break;
     }
-    if(this.hp===0) { this.end='recall'; this.carrying=false; }
-    else if(this.tick>=dayLimit) this.end='sunset';
-    else if(handoff) { this.end='relay'; this.carrying=false; }
+    if(this.hp===0) {this.end='recall';this.carrying=false;return;}
+    if(this.tick>=dayLimit) {this.end='sunset';return;}
+    if(handoff) {
+      group.patientAt=this.tick;this.carrying=false;
+      this.tell('张伯已在街角交接 · 还可折返接应',3);
+    }
+    if(group.enabled) {
+      const message=group.finishStep(this,hurt);
+      if(message)this.tell(message,3);
+    }
+    if(group.resolved)this.end='relay';
   }
 }

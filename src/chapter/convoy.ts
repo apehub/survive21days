@@ -1,0 +1,83 @@
+import {Aid} from './aid';
+import {operation} from './mission';
+import {command,createResidents,orderError,stepEscort,type Directive,type Resident,type ResidentId} from './escort';
+import {clinicLight,clinicSight,type Doors,type Point} from './clinic';
+import {distance,type Walker} from './pursuit';
+
+export const streetRelay:Point={x:-7,z:10};
+export const inField=(p:Resident)=>p.joined && p.hp>0 && !p.arrived;
+type Operator={at:Point;hp:number;moving:boolean;doors:Doors;tick:number;enemies:Walker[]};
+type Sound={at:Point;power:number;radius:number};
+function events() {return {joined:0,steps:0,exit:0,wounded:0,lost:0,arrived:0};}
+
+export class Convoy {
+  readonly people:Resident[];
+  readonly aid=new Aid();
+  readonly log:Record<ResidentId,ReturnType<typeof events>>={yu:events(),shen:events()};
+  patientAt=0;
+  constructor(readonly enabled:boolean) {this.people=enabled?createResidents():[];}
+  get count(){return Number(!!this.patientAt)+this.people.filter(p=>p.arrived).length;}
+  get resolved(){return !!this.patientAt && this.people.every(p=>p.arrived || !p.hp);}
+  near(at:Point,doors:Doors) {
+    return this.people.filter(p=>p.seen && !p.joined && p.hp>0 && distance(at,p.at)<=1.35 && clinicSight(at,p.at,doors))
+      .sort((a,b)=>distance(at,a.at)-distance(at,b.at))[0];
+  }
+  contact(p:Resident,tick:number) {
+    p.joined=true;this.log[p.id].joined=tick;
+    return p.id==='yu'?'俞平：“我在门边等你。里面还有人。”':'沈岚：“昨晚我举了两盏灯，怕你们只来接一个。”';
+  }
+  preview(d:Directive,g:Operator) {return orderError(this.people,d,g.at,g.doors);}
+  advance(g:Operator,orders:readonly Directive[],sounds:Sound[]) {
+    let feedback='';
+    for(const order of orders) feedback=command(this.people,order,g.at,g.doors);
+    const avoiding=this.people.map(p=>p.evading);
+    stepEscort(this.people,g.at,g.doors,g.enemies);
+    for(const [i,p] of this.people.entries()) {
+      if(inField(p) && avoiding[i]!==p.evading) {
+        feedback=p.evading?`${p.name}：有感染者，先躲一下！`:`${p.name}已脱险 · ${p.status}`;
+      }
+      if(!inField(p) || !p.moving) continue;
+      const record=this.log[p.id];
+      if(clinicLight(p.at)!=='inside')record.exit ||= g.tick;
+      // Ordinary footfalls are intermittent, not an invisible threat trigger at the door.
+      if(record.steps++%13===0) sounds.push({at:{...p.at},power:14,radius:4.5});
+    }
+    return feedback;
+  }
+  wound(p:Resident,amount:number,tick:number) {
+    const record=this.log[p.id];
+    record.wounded ||= tick;record.lost+=Math.min(amount,p.hp);
+    p.hp=Math.max(0,p.hp-amount);
+    if(!p.hp){p.moving=false;p.status='倒下';}
+    return `${p.name} · ${p.hp?'遇袭 −'+amount:'倒下，未能交接'}`;
+  }
+  finishStep(g:Operator,interrupted:boolean) {
+    let info='';
+    for(const p of this.people) {
+      if(inField(p) && distance(p.at,streetRelay)<1.4) {
+        p.arrived=true;p.moving=false;p.status='街角已交接';this.log[p.id].arrived=g.tick;
+        info=p.name+'已到街角';
+      }
+    }
+    const shen=this.people.find(p=>p.id==='shen')!,yu=this.people.find(p=>p.id==='yu')!;
+    const result=this.aid.step(shen,yu,g,g.doors,interrupted);
+    if(this.aid.target) shen.status=`照护${this.aid.target==='yu'?'俞平':'战士'} · 剩 ${this.aid.packs} 包`;
+    if(result) info=`沈岚已为${result.candidate==='yu'?'俞平':'你'}处理伤情 +${result.amount} · 剩 ${this.aid.packs} 包`;
+    return info;
+  }
+  debrief() {
+    const result=this.people.filter(p=>p.joined).map(p=>{
+      const log=this.log[p.id];
+      const crossing=log.exit?`出门 ${(log.exit/operation.hz).toFixed(1)} 秒`:'未出门';
+      return `${p.name}　${crossing} · 受伤 ${log.lost} · ${log.arrived?`到达 ${(log.arrived/operation.hz).toFixed(1)} 秒`:p.hp?'未到达':'倒下'}`;
+    });
+    if(this.aid.treated)result.push(`沈岚处理伤情 +${this.aid.treated} · 剩余 ${this.aid.packs} 包`);
+    return result;
+  }
+  ledger(patientSeen:boolean,lifted:boolean) {
+    const entries=this.people.map(p=>!p.seen?'':`${p.name} · ${p.arrived?'街角已交接':!p.hp?'倒下':p.joined?'已接应，未到街角':'目击，未接应'}`);
+    if(patientSeen) entries.push(`张伯 · ${this.patientAt?'街角已交接':lifted?'已接应，尚未交接':'目击，未接应'}`);
+    if(entries.includes('') || !patientSeen) entries.push('其余线索未核实');
+    return entries.filter(Boolean);
+  }
+}

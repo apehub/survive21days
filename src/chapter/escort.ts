@@ -21,7 +21,7 @@ function resident(id:ResidentId,name:string,at:Point):Resident {
     evading:false,order:'hold',status:'待接应'};
 }
 export function createResidents():Resident[] {
-  return [resident('yu','俞平',{x:-2.65,z:3.35}),resident('shen','沈岚',{x:1.65,z:-1.3})];
+  return [resident('yu','俞平',{x:-2.65,z:3.35}),resident('shen','沈岚',{x:1.65,z:-.5})];
 }
 
 export function orderError(group:readonly Resident[],input:Directive,hero:Point,doors:Doors):string {
