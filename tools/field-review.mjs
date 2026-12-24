@@ -504,6 +504,89 @@ async function lightsFlight(width,height,hud,shot){
   await click('#c1-leave');
 }
 
+// A clean drop without clearing the street first. Stop at tick 352 with the patient on the operator.
+async function unclearedApproach(hud){
+  await key('Space',1);await hud({time:/06:00/,mission:/求救信号/,gun:/步枪24/});
+  await key('KeyD',80);await key('KeyW',130);await hud({action:/开正门/});await key('KeyE',1);
+  await key('KeyW',32);await key('KeyA',19);await hud({action:/接应俞平/});await key('KeyE',1);
+  await key('KeyW',41);await key('KeyD',35);await hud({action:/接应沈岚/});await key('KeyE',1);
+  await key('KeyD',11);await hud({action:/背起张伯/});await key('KeyE',1);
+  await hud({health:/120\/120背负/,gun:/手枪10/,time:/^06:11$/});
+  assert.equal(await evaluate(()=>document.querySelector('#c1-orders .order-heading strong').innerText.replace(/\s/g,'')),'步行者2');
+}
+
+async function incidentLog(expected=[]){
+  const rows=await evaluate(()=>{
+    const panels=document.querySelectorAll('#c1-incidents');
+    if(!panels.length)return [];
+    const panel=panels[0],items=[...panel.querySelectorAll('li')];
+    if(panels.length!==1||!panel.closest('#c1-details')||!items.length||!panel.innerText.includes('首次险情'))
+      throw Error('Unexpected incident history');
+    return items.map(el=>{
+      const r=el.getBoundingClientRect();
+      if(!el.checkVisibility({opacityProperty:true,visibilityProperty:true})||r.top<0||r.bottom>innerHeight||
+        r.left<0||r.right>innerWidth||!el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))
+        throw Error('Clipped incident: '+el.innerText);
+      return el.innerText.replace(/\s/g,'');
+    });
+  });
+  assert.deepEqual(rows,expected,'first incidents in chronological order');
+}
+
+// FIELD_WARNING=1: stagger dispatches by 250 ticks and follow the exposed street without shooting.
+async function warningFlight(hud,shot){
+  const hit='24.9秒战士受击−20',history=[hit,'25.0秒沈岚暂避'];
+  const injured={health:/100\/120背负/,notice:/^遭到攻击·生命−20$/};
+  await click('#c1-air');await evaluate(waitForScene);await advance(0);await unclearedApproach(hud);
+  await click('#c1-member-yu');await key('KeyT');assert.match(await fieldText('preview'),/^俞平·前往河堤登机$/);
+  await key('Enter');await advance(0);await advance(91); // Yu sent at 353; wait another 90.
+  await key('KeyA',69);await key('KeyS',62);await key('KeyD',28);
+  await hud({time:/^06:20$/,health:/120\/120背负/});assert.match(await fieldText('member-yu'),/已登机/);
+  assert.match(await fieldText('member-shen'),/原地等候/);
+  await click('#c1-member-shen');await key('KeyT');assert.match(await fieldText('preview'),/^沈岚·前往河堤登机$/);
+  await click('#c1-execute');await advance(0);await advance(1); // Shen sent at 603.
+  assert.match(await fieldText('member-shen'),/前往指定点/);
+  await key('KeyS',142);await hud({health:/120\/120背负/,gun:/手枪10/});
+  await key('KeyS',1);await hud(injured);await shot('warning-hit'); // Tick 746.
+  await key('KeyS',4);await hud({...injured,mission:/背张伯/});assert.match(await fieldText('member-shen'),/前往指定点/);
+  await key('Escape');await hud({result:/行动暂停/});await incidentLog([hit]); // Tick 750: no foreknowledge.
+  await click('#c1-resume');await advance(0);await incidentLog();
+  // The centre notice reports the hit; both the mission and the live roster report Shen's evasion.
+  await keyEvent('KeyS','rawKeyDown');
+  for(let tick=751;tick<=757;tick++){
+    await advance(1);await hud({...injured,mission:/^沈岚·需要掩护$/});
+    await evaluate(point,'#c1-member-shen',.5,.8);
+    assert.match(await fieldText('member-shen'),/沈岚.*80\/80.*暂避/,`evasion tick ${tick}`);
+    if(tick===751){
+      // The passive HUD ignores pointer events, so compare actual rectangles rather than hit-testing its labels.
+      assert.ok(await evaluate(()=>{
+        const boxes=['mission','member-shen','notice'].map(id=>document.querySelector('#c1-'+id).getBoundingClientRect());
+        return boxes.every((a,i)=>boxes.slice(i+1).every(b=>a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top));
+      }),'mission, Shen and damage notice must all be legible');
+      await shot('warning-overlap');
+    }
+  }
+  await advance(1);await keyEvent('KeyS','keyUp');await hud({...injured,mission:/背张伯/}); // Tick 758.
+  assert.match(await fieldText('member-shen'),/前往指定点/);
+  await key('Escape');const paused=await hud({result:/行动暂停/});await lampLog('pause','witness');
+  await incidentLog(history);await shot('warning-history');await switchTabs();await advance(60);
+  assert.equal((await hud({result:/行动暂停/,health:injured.health})).time,paused.time);
+  await incidentLog(history);await click('#c1-resume');await advance(0);await incidentLog();
+  await key('KeyS',16);await hud({health:/80\/120背负/,notice:injured.notice}); // Tick 774, second hit.
+  await click('#c1-pause');await hud({result:/行动暂停/});await incidentLog(history);
+  await click('#c1-resume');await advance(0);await incidentLog();
+  await key('KeyS',87);await key('KeyD',48);await hud({health:/20\/120背负/,gun:/手枪10/});
+  assert.match(await fieldText('next'),/已登机2人/);await key('KeyD',1); // Tick 910.
+  await hud({result:/行动失败.*单人回传/,health:/0\/120单兵/});await incidentLog(history);await lampLog('result','witness');
+  const report=await fieldText('details');
+  assert.match(report,/已登机2人已撤离0人.*俞平·已登机，待确认.*沈岚·已登机，待确认.*张伯·已接应，未登机/);
+  assert.match(report,/用弹.*0发.*0次.*生命损失120/);assert.doesNotMatch(report,/·已撤离/);
+  await shot('warning-recall');await click('#c1-restart');await advance(0);await incidentLog();
+  await key('Escape');await hud({result:/行动暂停/,mission:/空投中/,time:/^06:00$/,health:/120\/120单兵/});
+  await incidentLog();await lampLog('pause');assert.doesNotMatch(await fieldText('details'),/首次险情|战士受击|俞平|沈岚|张伯/);
+  await shot('warning-reset');await click('#c1-leave');
+}
+
 async function review(width,height){
   const size=`${width}x${height}`,shots=[];
   const {browserContextId}=await send('Target.createBrowserContext');
@@ -533,6 +616,13 @@ async function review(width,height){
   }
   await click('#c1-accept');await click('#c1-confirm');
   const order=await read('order');assert.match(order,/北街诊所.*地面接近/);
+  if(process.env.FIELD_WARNING==='1') {
+    await warningFlight(hud,shot);
+    assert.equal(await read('order'),order,'same signed order after recall and restart');
+    assert.deepEqual(errors,[]);await send('Target.disposeBrowserContext',{browserContextId});
+    console.log(size,'warning: hit, seven evasion ticks, frozen incident history, recall, restart, isolation',shots.length);
+    return;
+  }
   if(process.env.FIELD_LIGHTS==='1') {
     await lightsFlight(width,height,hud,shot);
     assert.equal(await read('order'),order,'same signed order after both mismatched pairs');

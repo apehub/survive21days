@@ -13,6 +13,7 @@ export function residentPlace({at}:Resident) {
 }
 type Operator={at:Point;hp:number;moving:boolean;doors:Doors;tick:number;enemies:Walker[]};
 type Sound={at:Point;power:number;radius:number};
+type Incident=Readonly<{tick:number;who:string;kind:'hit'|'evade';damage:number}>;
 function events() {return {joined:0,steps:0,exit:0,wounded:0,lost:0,arrived:0};}
 const lampWitness='沈岚：“昨晚我举了两盏灯，怕你们只来接一个。”';
 
@@ -22,6 +23,21 @@ export class Convoy {
   readonly log:Record<ResidentId,ReturnType<typeof events>>={yu:events(),shen:events()};
   patientAt=0;
   readonly air?:Airlift;
+  private history:readonly Incident[]=Object.freeze([]);
+  private readonly recorded=new Set<string>();
+  get incidents(){return this.history;}
+  private remember(tick:number,kind:Incident['kind'],damage:number,p?:Resident) {
+    if(!this.air || (p && !inField(p)))return;
+    const key=`${p?.id??'hero'}:${kind}`;
+    if(this.recorded.has(key))return;
+    this.recorded.add(key);
+    // Only first occurrences allocate a snapshot. Same-tick events keep simulation order.
+    const event=Object.freeze({tick,who:p?.name??'战士',kind,damage});
+    this.history=Object.freeze([...this.history,event]);
+  }
+  recordHit(tick:number,damage:number,p?:Resident) {
+    if(damage>0)this.remember(tick,'hit',damage,p);
+  }
   constructor(readonly enabled:boolean,airborne=false) {
     this.people=enabled?createResidents():[];
     if(airborne)this.air=new Airlift();
@@ -55,6 +71,7 @@ export class Convoy {
     this.air?.describe(this.people,g.at);
     for(const [i,p] of this.people.entries()) {
       if(inField(p) && avoiding[i]!==p.evading) {
+        if(p.evading)this.remember(g.tick,'evade',0,p);
         feedback=p.evading?`${p.name}：有感染者，先躲一下！`:`${p.name}已脱险 · ${p.status}`;
       }
       if(!inField(p) || !p.moving) continue;
@@ -66,8 +83,9 @@ export class Convoy {
     return feedback;
   }
   wound(p:Resident,amount:number,tick:number) {
-    const record=this.log[p.id];
-    record.wounded ||= tick;record.lost+=Math.min(amount,p.hp);
+    const record=this.log[p.id],lost=Math.min(amount,p.hp);
+    this.recordHit(tick,lost,p);
+    record.wounded ||= tick;record.lost+=lost;
     p.hp=Math.max(0,p.hp-amount);
     if(!p.hp){p.moving=false;p.status='倒下';}
     return `${p.name} · ${p.hp?'遇袭 −'+amount:'倒下，未能交接'}`;

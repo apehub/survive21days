@@ -136,7 +136,7 @@ export function orderPanel(host:HTMLElement,hooks:Hooks) {
     bar.hidden=!active.length;tactics.hidden=!!draft || !active.length;
     plan.hidden=all.hidden=!draft;
     root.classList.toggle('planning',!!draft);
-    text(heading,draft?'战术暂停':`已接应 ${joined.length}`);
+    text(heading,draft?'战术暂停':`步行者 ${joined.length}`);
     text(scope,draft?`已选 ${selected.length}`:`全员 ${active.length}`);
     pressed(all,!!draft && !draft.person);
     let index=0;

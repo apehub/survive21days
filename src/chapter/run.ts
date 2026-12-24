@@ -205,7 +205,17 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
         tally.innerHTML=`<b>已登机 ${air.passengerCount} 人</b><span>已撤离 ${air.evacuated} 人</span>`;
         $('details').prepend(tally);
         if(!ended)el('#c1-details p').textContent=air.lift?'已关舱，继续飞离后再核算。':'靠近按 E 接应，T 指挥已接应的步行者登机，Tab 单独指挥。背伤员到西侧踏板按 E，空手按 E 核对名单。确认起飞后不再接人。';
-        const {witness,reply}=g.convoy.lampRecord;
+        const {incidents,lampRecord:{witness,reply}}=g.convoy;
+        if(incidents.length) {
+          const history=document.createElement('div'),events=document.createElement('ol');
+          history.id='c1-incidents';history.innerHTML='<b>首次险情</b>';
+          for(const {tick,who,kind,damage} of incidents) {
+            const item=document.createElement('li');
+            item.textContent=`${(tick/hz).toFixed(1)} 秒　${who}${kind==='hit'?`受击 −${damage}`:'暂避'}`;
+            events.append(item);
+          }
+          history.append(events);list.after(history);
+        }
         if(witness) {
           const log=document.createElement('div');log.className='flight-log';
           for(const [id,label,line] of [['testimony','现场原话',witness],['receipt','飞离回执',reply]]) {

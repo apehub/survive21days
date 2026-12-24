@@ -244,7 +244,9 @@ export class ClinicRun {
       if(!damage || index===undefined) continue;
       hurt=true;
       if(index>0) {this.tell(group.wound(active[index-1],damage,this.tick),4,48);continue;}
-      this.report.damage+=Math.min(this.hp,damage); this.hp=Math.max(0,this.hp-damage);
+      const lost=Math.min(this.hp,damage);
+      group.recordHit(this.tick,lost);
+      this.report.damage+=lost; this.hp=Math.max(0,this.hp-damage);
       this.hurt=9; this.tell(`遭到攻击 · 生命 −${damage}`,4,30);
       if(!this.hp)break;
     }
