@@ -20,6 +20,7 @@ export class ClinicRun {
   doors:Doors={front:false,rear:false}; enemies=positions.map(walker);
   combat=createCombat(); drone=createDrone();
   patient={...clinicPoints.bedside}; onBed=true; seen=false; carrying=false;
+  explored={lobby:false,ward:false};
   notice?:Notice; clue=''; clueAt=0;
   end?:End;
   report={stepsCarried:0,shots:0,swings:0,hits:0,damage:0,firstPursuit:0,met:0,firstLift:0};
@@ -100,7 +101,11 @@ export class ClinicRun {
     this.move(input,sounds);
     const aim=input.aim??{x:this.at.x+Math.sin(this.yaw)*10,z:this.at.z+Math.cos(this.yaw)*10};
     if(distance(this.at,aim)>.01) this.yaw=heading(this.at,aim);
+    if(clinicLight(this.at)==='inside') this.explored[this.at.z>.8?'lobby':'ward']=true;
+    if(this.doors.front && this.visible({x:0,z:4.5})) this.explored.lobby=true;
+    if(this.doors.rear && this.visible({x:3,z:-4.5})) this.explored.ward=true;
     if(!this.seen && this.visible(this.patient)) {
+      this.explored.ward=true;
       this.seen=true; this.report.met=this.tick;
       this.tell('张伯：“我走不了。你背得动我吗？”',2,108);
     }

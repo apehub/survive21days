@@ -85,6 +85,15 @@ test('doors refuse an occupied threshold; a closed clinic never reveals the pati
   const rear=new ClinicRun();rear.at={...clinicPoints.north,z:-6};
   rear.step({interact:true});assert.ok(rear.doors.rear && !rear.seen);
 });
+test('cutting away a roof at the porch does not reveal the lobby or the ward',()=>{
+  const g=new ClinicRun();walk(g,45,0,-1);
+  assert.deepEqual(g.explored,{lobby:false,ward:false});
+  g.step({interact:true});walk(g,32,0,-1);
+  assert.deepEqual(g.explored,{lobby:true,ward:false});
+  walk(g,19,-1);walk(g,41,0,-1);walk(g,46,1);
+  assert.deepEqual(g.explored,{lobby:true,ward:true});
+  assert.ok(g.seen);
+});
 test('the signed approach changes sortie count, flight, dated evidence and local arousal, not the indoor roster',()=>{
   const a=new ClinicRun('foot'),b=new ClinicRun('drone');
   walk(a,300);walk(b,300);

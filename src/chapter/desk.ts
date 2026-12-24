@@ -1,4 +1,5 @@
 import './desk.css';
+import {exercise} from './run';
 import { fieldSheet } from './field-sheet';
 import { approaches, daylight, dayLimit, initialDesk, issue, leads, operation, sites, type Desk, type Request } from './mission';
 import { durations, reaction, rehearse, type Duration } from './rehearsal';
@@ -76,12 +77,13 @@ function order({order:o}:Extract<Desk,{stage:'order'}>) {
 
 function footer(state:Desk) {
   const editing=state.stage!=='order' && state.saved;
-  const hint=state.stage==='order' ? '仅本次筹划有效 · 空投与战场尚未接入' :
+  const clinic=state.stage==='order' && state.site==='clinic';
+  const hint=state.stage==='order' ? (clinic ? '仅演练诊所到街角，不计军功。'+(state.mode==='drone'?'入场即放飞，G 可召回。':'自行决定是否放飞。') : '此处仅可筹划。局部演练请首查北街诊所。') :
     editing ? `原单：${leads[editing.site].name} · ${approaches[editing.mode]}` :
     state.stage==='intel' ? '登记不代表存活。先核实线索，再组织撤离。' : '试算不代表现场敌情；回传只能带走你。';
   const button=state.stage==='intel'?`<button id="c1-accept" class="c1-primary">${editing?'继续修改':'接收任务'}${arrow}</button>`:
     state.stage==='brief'?`<button id="c1-back" class="c1-secondary">返回选点</button><button id="c1-confirm" class="c1-primary">${editing?'替换行动单':'生成行动单'}${arrow}</button>`:
-    '<button id="c1-edit" class="c1-primary">修改行动单</button>';
+    `<button id="c1-edit" class="${clinic?'c1-secondary':'c1-primary'}">修改行动单</button>${clinic?`<button id="c1-field" class="c1-primary">诊所演练${arrow}</button>`:''}`;
   return `<footer class="c1-foot"><p>${hint}</p><div>${editing?'<button class="c1-revert" id="c1-revert">放弃修改</button>':''}${button}</div></footer>`;
 }
 
@@ -117,6 +119,12 @@ export function openDesk() {
       if(selected && state.stage==='brief') { seconds=selected; draw(`[data-seconds="${seconds}"]`); }
     } else {
       switch(button.id) {
+        case 'c1-field':
+          if(!root.hidden && state.stage==='order' && state.order.site==='clinic') {
+            root.hidden=true;
+            void exercise(state.order.mode,()=>{root.hidden=false;draw('#c1-field');});
+          }
+          break;
         case 'c1-accept': apply({type:'accept'});break;
         case 'c1-confirm': apply({type:'confirm'});break;
         case 'c1-edit': case 'c1-back': apply({type:'back'});break;
@@ -125,7 +133,7 @@ export function openDesk() {
     }
   });
   window.addEventListener('keydown',event=>{
-    if(event.key==='Escape' && !event.repeat) { event.preventDefault(); apply({type:'back'}); }
+    if(!root.hidden && event.key==='Escape' && !event.repeat) { event.preventDefault(); apply({type:'back'}); }
   });
   draw();
 }

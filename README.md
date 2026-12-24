@@ -6,9 +6,11 @@
 
 [世界观、剧情与编制](docs/lightkeepers.md) · [首关与界面设计](docs/chapter-01.md) · [开发计划、分工与验收](docs/chapter-01-plan.md) · [产品首评](docs/product-review.md)
 
-**第一章开发入口（仅出勤筹划）**：`npm ci` 后运行 `npm run dev`，在终端所示地址后加 `?chapter=1`。图面和右侧名单都能改首查点，接令后可比较地面和无人机的声音试算。Esc 返回一层；修改后可放弃、恢复原单。行动单只在本页面有效，不进入旧关、不写军功。时间是单白天试案，不是实时战局。**尚不能从此入口出击。**
+**第一章开发入口（筹划与诊所局部演练）**：`npm ci` 后运行 `npm run dev`，在终端所示地址后加 `?chapter=1`。图面和右侧名单都能改首查点，接令后可比较地面和无人机的声音试算。Esc 返回一层；修改后可放弃、恢复原单。仅选「北街诊所」可从行动单进入演练，地面方案自行决定放飞，侦察方案起步即派一架次查后窗。其他两站仍只筹划，不冒充已接入。行动单在本页面内有效，不进入旧关、不写军功。
 
-离线验证：`npm test`、`npm run build` 后运行 `node tools/chapter-review.mjs`，读取 `dist/index.html?chapter=1`，断网回放两种尺寸的筹划、简报和行动单，审查截图在 `art/source/checks/chapter/`。场景和感知的规则测试另见 `tests/chapter-*.test.ts`。
+**演练范围**：WASD、Shift、滚轮缩放；左键射击、右键近战、Q 换枪、R 装填；G 侦察北窗、H 查看门廊，飞行中再按召回。E 开关门、近身背负和街角交接，F 放下伤员。Esc / 空格暂停；可重试或退回同一行动单。单白天试钟在取得控制后前进，失焦暂停。仅一栋建筑、一个转移对象，交接不计入直升机撤离；没有空投、整镇营救或战役结算。
+
+离线验证：`npm test`、`npm run build` 后运行 `node tools/chapter-review.mjs`，读取 `dist/index.html?chapter=1`，断网回放两种尺寸的筹划、简报和行动单，审查截图在 `art/source/checks/chapter/`。再运行 `node tools/field-review.mjs` 核对同一生产包的诊所输入、背负、暂停和旧档隔离；设置环境变量 `FIELD_RELAY=1` 可再走完街角交接并返回原行动单。画面在 `art/source/checks/field/`。场景和感知的规则测试另见 `tests/chapter-*.test.ts`。
 
 ## 旧七站基线与回归操作
 
