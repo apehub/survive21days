@@ -588,7 +588,7 @@ async function warningFlight(hud,shot){
 }
 
 // Observe the actual HUD, not the simulation's line-of-sight test. The passive HUD ignores pointer events,
-// so report overlaps with the painted panels by geometry, without assuming the enemies are legible.
+// so test visible labels against the painted panels by geometry.
 function routeView(){
   const shown=el=>el.checkVisibility({opacityProperty:true,visibilityProperty:true});
   const panels=[...document.querySelectorAll('#c1-hud :is(.field-job,.field-clock,#c1-pause,#c1-uav,#c1-clue,.order-roster,.order-bar,#c1-health,#c1-action,#c1-notice,#c1-gun)')].filter(shown);
@@ -600,46 +600,75 @@ function routeView(){
       const b=other.getBoundingClientRect();
       return r.left<b.right&&b.left<r.right&&r.top<b.bottom&&b.top<r.bottom;
     }).map(other=>other.id||other.className);
-    return {text:el.innerText.replace(/\s/g,''),x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2),
-      clipped:r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight,overlaps};
+    return {id:el.id,text:el.innerText.replace(/\s/g,''),x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2),
+      clipped:r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight||el.scrollWidth>el.clientWidth+1,overlaps};
   };
   return {enemies:tags.filter(el=>el.matches('.quiet,.warn')).map(describe),
     prompts:panels.filter(el=>el.matches('#c1-action,#c1-notice,.field-job')).map(describe),
-    weightHint:/负重步伐|惊动/.test(document.querySelector('#c1-hud').innerText)};
+    weightHint:/负重步伐|负重脚步|惊动|惊醒/.test(document.querySelector('#c1-hud').innerText)};
 }
 
-// FIELD_ROUTE=1: move 15 eastward steps from the final approach to the porch. No other input changes.
+const dropAction=/^F放下伤员·负重步伐会惊动近处$/;
+const doorAction=/^E关正门·负重脚步可能惊醒感染者$/;
+function checkRouteView(view,enemies,action){
+  assert.deepEqual(view.enemies.map(e=>e.text),enemies,'visible street labels');
+  assert.ok(view.weightHint,'missing carrying risk');
+  const prompt=view.prompts.find(p=>p.id==='c1-action');
+  assert.match(prompt?.text??'',action);
+  for(const item of [...view.enemies,prompt]){
+    assert.ok(!item.clipped,`clipped ${item.text}`);
+    assert.deepEqual(item.overlaps,[],`overlap on ${item.text}`);
+  }
+}
+
+// FIELD_ROUTE=1: shift 15 eastward ticks from the final approach to the porch; also try waiting there.
 async function routeFlight(hud,shot){
   await click('#c1-air');await evaluate(waitForScene);await advance(0);
   const full={health:/120\/120背负/,gun:/手枪10\/20/,uav:/待命.*2架次/};
+  const noRisk=async()=>assert.ok(!(await evaluate(routeView)).weightHint,'stale carrying risk');
+  const restart=async()=>{
+    await click('#c1-restart');await advance(0);await lampLog('field');await incidentLog();await noRisk();
+    await key('Escape');await hud({result:/行动暂停/,mission:/空投中/});await incidentLog();await lampLog('pause');
+    await click('#c1-resume');await advance(0);
+  };
   let fork;
-  for(const side of [false,true]){
-    if(side){
-      await click('#c1-restart');await advance(0);await lampLog('field');await incidentLog();
-      await key('Escape');await hud({result:/行动暂停/,mission:/空投中/});await incidentLog();await lampLog('pause');
-      await click('#c1-resume');await advance(0);
-    }
+  for(const route of ['straight','side','stop']){
+    const side=route!=='straight',stop=route==='stop';
+    if(side)await restart();
     await unclearedApproach(hud);
     await key('KeyT');assert.equal(await fieldText('preview'),'俞平、沈岚·前往河堤登机');
     await key('Enter');await advance(0);await advance(91); // Dispatch at 353, then wait 90 ticks.
     await key('KeyA',69);await key('KeyS',62);await key('KeyD',28);
-    await hud({...full,time:/^06:20$/});const inside=await evaluate(routeView);
-    await key('KeyS',40);const stance=await hud({...full,time:/^06:21$/});
+    await hud({...full,time:/^06:20$/,action:dropAction,notice:/俞平已登机/});const inside=await evaluate(routeView);
+    checkRouteView(inside,[],dropAction);
+    await key('KeyS',40);const stance=await hud({...full,time:/^06:21$/,action:doorAction,notice:/沈岚已登机/});
     assert.match(await fieldText('next'),/已登机2人/);
     const view={inside,stance,porch:await evaluate(routeView)};
+    checkRouteView(view.porch,['睡眠','睡眠'],doorAction);
+    assert.ok(view.porch.enemies[0].x<view.porch.enemies[1].x,'two distinct sleepers');
     if(!side){
       fork=view;console.log('route before exit (602) and fork (642)',JSON.stringify(fork));await shot('route-fork');
-    }else assert.deepEqual(view,fork,'both routes must start with identical visible labels, positions and prompts');
+    }else assert.deepEqual(view,fork,'all routes must start with identical visible labels, positions and prompts');
+    if(stop){
+      // Stand still in live play, not a frozen menu. Compare the fading footprint visually with route-fork.
+      await advance(30);await hud({...full,time:/^06:22$/,action:doorAction,notice:/沈岚已登机/});
+      const still=await evaluate(routeView);checkRouteView(still,['睡眠','睡眠'],doorAction);
+      assert.deepEqual(still,view.porch,'same camera and readable prompts after 30 stationary ticks');
+      await shot('route-still');
+    }
     if(side)await key('KeyD',15);
-    await key('KeyS',side?8:23);const outside=await evaluate(routeView); // Tick 665, clear of the door interaction.
+    await key('KeyS',side?8:23);const outside=await evaluate(routeView); // Clear of the door interaction.
+    checkRouteView(outside,['睡眠','睡眠'],dropAction);
     await key('KeyS',30);const before=await evaluate(routeView);
-    await key('KeyS',1);await hud({...full,time:/^06:23$/}); // Tick 696 for both routes.
+    checkRouteView(before,['睡眠'],dropAction);
+    await key('KeyS',1);await hud({...full,time:stop?/^06:24$/:/^06:23$/});
     const street=await evaluate(routeView);
-    console.log('route at 665 / 695 / 696',side?'beside van':'straight',JSON.stringify({outside,before,street}));
-    await shot(side?'route-side':'route-straight');
+    checkRouteView(street,[side?'睡眠':'活动·追击'],dropAction);
+    console.log(stop?'route at 695 / 725 / 726':'route at 665 / 695 / 696',route,JSON.stringify({outside,before,street}));
+    if(!stop)await shot(side?'route-side':'route-straight');
     await key('KeyS',63); // Tick 759: first hit on the straight path only.
     if(!side){
-      await hud({health:/100\/120背负/,notice:/遭到攻击.*−20/});
+      await hud({health:/100\/120背负/,notice:/遭到攻击.*−20/,action:dropAction});
       await key('KeyS',101);await key('KeyD',64);await hud({time:/^06:30$/});
       // Read the value without the squad number in #c1-health small. A substring could also match 120/120.
       assert.equal(await fieldText('health strong'),'20/120背负','tick 924');
@@ -652,21 +681,28 @@ async function routeFlight(hud,shot){
       assert.match(report,/已登机2人已撤离0人.*俞平·已登机，待确认.*沈岚·已登机，待确认.*张伯·已接应，未登机/);
       assert.match(report,/用弹.*0发.*0次.*生命损失120/);assert.doesNotMatch(report,/·已撤离/);
     }else{
-      await hud(full);await key('KeyS',116);await key('KeyD',60);await hud({...full,action:/交给机组/});
-      await key('KeyE',1);await hud({health:/120\/120单兵/,action:/核对登机名单/});
-      await key('KeyE',1);await hud({result:/离场前核对/,time:/^06:31$/});await lampLog('review');await incidentLog();
+      await hud(full);await key('KeyS',116);await key('KeyD',60);await hud({...full,action:/^E将张伯交给机组$/});await noRisk();
+      await key('KeyE',1);await hud({health:/120\/120单兵/,action:/核对登机名单/,notice:/张伯已登机/});await noRisk();
+      await key('KeyE',1);await hud({result:/离场前核对/,time:stop?/^06:32$/:/^06:31$/});await lampLog('review');await incidentLog();
       assert.equal((await fieldText('details')).match(/已登机，待确认/g)?.length,3);
       await click('#c1-depart');await advance(0);await advance(88);await hud({mission:/离场.*98%/});await lampLog('field');
-      await advance(1);await hud({result:/已飞离.*诊所撤离记录/,time:/^06:34$/});
+      await advance(1);await hud({result:/已飞离.*诊所撤离记录/,time:stop?/^06:35$/:/^06:34$/});
       await incidentLog();await lampLog('result','receipt');
       const report=await fieldText('details');
       assert.match(report,/已登机3人已撤离3人.*俞平·已撤离.*沈岚·已撤离.*张伯·已撤离/);
-      assert.match(report,/用弹.*0发.*0次.*生命损失0/);assert.match(await fieldText('crossing'),/张伯背负登机31\.2秒/);
+      assert.match(report,/用弹.*0发.*0次.*生命损失0/);
+      assert.match(await fieldText('crossing'),stop?/张伯背负登机32\.2秒/:/张伯背负登机31\.2秒/);
     }
     assert.match(await fieldText('crossing'),/俞平出门.*受伤0·登机19\.2秒.*沈岚出门.*受伤0·登机20\.7秒/);
-    await shot(side?'route-departed':'route-recall');
+    await shot(stop?'route-still-departed':side?'route-departed':'route-recall');
   }
-  await click('#c1-leave');
+  // Independent short run: release the patient one tick after the first loaded step, before the old notice expires.
+  await restart();await unclearedApproach(hud);await key('KeyS',1);
+  await hud({...full,action:dropAction,notice:/外骨骼承重/});await key('KeyF',1);
+  const lowered=await hud({health:/120\/120单兵/,action:/E背起张伯/,notice:/已放下张伯/,gun:/Q换枪/});
+  assert.doesNotMatch(lowered.notice,/仅能用手枪|承重/);assert.doesNotMatch(lowered.gun,/锁定/);await noRisk();
+  await shot('route-lowered');await key('KeyQ',15);await hud({gun:/步枪24\/48/});
+  await key('Escape');await click('#c1-leave');
 }
 
 async function review(width,height){
@@ -702,7 +738,7 @@ async function review(width,height){
     await routeFlight(hud,shot);
     assert.equal(await read('order'),order,'same signed order after straight and side routes');
     assert.deepEqual(errors,[]);await send('Target.disposeBrowserContext',{browserContextId});
-    console.log(size,'route: shared fork, straight recall, side flight, no fire or drone, isolation',shots.length);
+    console.log(size,'route: shared fork, straight recall, immediate and delayed side flights, quick unload, no fire or drone, isolation',shots.length);
     return;
   }
   if(process.env.FIELD_WARNING==='1') {
@@ -799,10 +835,13 @@ async function review(width,height){
   await send('Target.disposeBrowserContext',{browserContextId});
   console.log(size,'clinic, fire/pause, UAV, restart, door, carrying, return and save isolation:',shots);
 }
-const timeout=setTimeout(()=>{fail(Error('Chromium timeout: '+stderr));browser.kill();},240000);
 try{
-  await review(1280,720);await review(960,650);
+  for(const [width,height] of [[1280,720],[960,650]]){
+    const timeout=setTimeout(()=>{
+      fail(Error(`Chromium timeout (${width}x${height}, 240s): ${stderr}`));browser.kill();
+    },240000);
+    try{await review(width,height);}finally{clearTimeout(timeout);}
+  }
 }finally{
   if(browser.exitCode===null&&!browser.killed)await send('Browser.close').catch(()=>browser.kill());
-  clearTimeout(timeout);
 }

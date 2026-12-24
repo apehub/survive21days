@@ -84,12 +84,13 @@ function trial({drone,recall,wait=90,fire='不射',east=0,south=40,rear,watch=0}
     walk(watch);walk(30,W);walk(rear,D);walk(300,S);walk(rear-30,A);walk(89,S);
   } else if(!g.end) {
     walk(69,A);walk(62,S);walk(28,D);
-    // 总 S258、D75。另用实际动作提示做地标：经过关正门提示后重见负重提醒，西侧仍有睡眠者。
+    // 总 S258、D75。沿用原地标：从关正门切回 F 放下伤员，西侧仍有可见睡眠者。
+    // 门旁现在也会提醒负重，不能把门内首次出现提醒误当作已经走出门框。
     let n=0,gate=false,cue=false;
     while(!g.end && n<258) {
       gate ||= g.action.includes('关正门');
       cue=typeof south==='number'?n>=south:south==='见追击'?!!chase:
-        gate && g.action.includes('负重') && sight().some(e=>e.at.x<g.at.x && e.tag==='睡眠');
+        gate && g.action.includes('放下伤员') && g.action.includes('负重') && sight().some(e=>e.at.x<g.at.x && e.tag==='睡眠');
       if(cue)break;
       step(S);n++;
     }

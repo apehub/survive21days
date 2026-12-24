@@ -30,6 +30,8 @@ export class ClinicRun {
   report={stepsCarried:0,shots:0,swings:0,hits:0,damage:0,firstPursuit:0,met:0,firstLift:0};
   flash?:{action:'rifle'|'pistol'|'melee';at:Point;to:Point;tick:number;hit:boolean};
   private pace=0;
+  private lastFootfall?:Readonly<{tick:number;at:Readonly<Point>}>;
+  get footfall(){return this.carrying && !this.end?this.lastFootfall:undefined;}
   readonly convoy:Convoy;
   constructor(readonly approach:Approach='foot',crew:boolean|'air'=false) {
     this.convoy=new Convoy(!!crew,crew==='air');
@@ -82,7 +84,7 @@ export class ClinicRun {
     if(contact) return `E  接应${contact.name} · 先原地等候`;
     if(this.canLift) return 'E  背起张伯 · 切换手枪';
     const gate=this.nearDoor;
-    if(gate) return `E  ${this.doors[gate]?'关':'开'}${names[gate]}`;
+    if(gate) return `E  ${this.doors[gate]?'关':'开'}${names[gate]}${this.carrying?' · 负重脚步可能惊醒感染者':''}`;
     if(this.carrying) return 'F  放下伤员 · 负重步伐会惊动近处';
     if(!this.air && this.convoy.patientAt) return '查找队尾 · Esc 核对交接并收队';
     const lead=this.convoy.people.find(p=>needsContact(p) && this.visible(p.at)) ??
@@ -117,7 +119,7 @@ export class ClinicRun {
       if(!clinicPass(this.at,p,this.doors) || doors.some(k=>distance(p,thresholds[k])<.78) ||
           this.enemies.some(e=>e.hp>0 && distance(p,e.at)<1.6) ||
           this.convoy.people.some(r=>!r.arrived && distance(p,r.at)<.72)) continue;
-      this.patient=p; this.carrying=false; this.tell('已放下张伯 · 仍需转移',2); return;
+      this.patient=p; this.carrying=false; this.tell('已放下张伯 · 仍需转移',3); return;
     }
     this.tell('附近没有安全落脚点 · 仍在背负',3);
   }
@@ -142,7 +144,10 @@ export class ClinicRun {
       if(!input.aim) this.yaw=Math.atan2(i,j);
       sounds.push({at:p,power:(sprint?25:5)/hz,radius:sprint?9:6});
       // The brace lands on footfall, not once per key press. Repeated tapping cannot silence it.
-      if(this.carrying && ++this.pace%14===1) sounds.push({at:p,power:18,radius:5});
+      if(this.carrying && ++this.pace%14===1) {
+        sounds.push({at:p,power:18,radius:5});
+        this.lastFootfall=Object.freeze({tick:this.tick,at:Object.freeze({...p})});
+      }
       break;
     }
   }
@@ -198,6 +203,7 @@ export class ClinicRun {
       else if(person) this.tell(this.convoy.contact(person,this.tick),3,110);
       else if(this.canLift) {
         this.carrying=true; this.onBed=false; this.report.firstLift||=this.tick;
+        this.lastFootfall=undefined;
         this.tell(air?'外骨骼承重 · 仅能用手枪，送到河堤侧门':'外骨骼承重 · 仅能用手枪，往西南街角走',3,96);
       } else if(gate) this.operate(gate,sounds);
       else this.tell(air?'请靠近门、居民或直升机西侧踏板':'请靠近门、伤员或街角接力点');

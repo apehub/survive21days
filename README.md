@@ -23,7 +23,7 @@
 | `FIELD_RETURN=1` | 首次核对时漏接俞平：带两人离开，或取消后回到前厅当面接应，再带三人走。 |
 | `FIELD_LIGHTS=1` | 两组同为两人撤离的错配名单，都不能收到侦察员回执；正确名单另见 `FIELD_RETURN`、`FIELD_AIR`。 |
 | `FIELD_WARNING=1` | 区分战士受击与沈岚短暂避险，暂停可回顾，回传时已登机不算获救，重试清除记录。 |
-| `FIELD_ROUTE=1` | 同一诊所正门、相同人员、零枪零放飞：比较直走和提前横移时的现场标签、伤情与实际飞离名单。 |
+| `FIELD_ROUTE=1` | 同一诊所正门、相同人员、零枪零放飞：直走、提前横移、停一秒再横移。对照 `route-fork` 和 `route-still` 的落脚短弧；另验刚背起就放下的提示和换枪。 |
 
 **策略复跑**：分别运行 `node --import tsx tools/airlift-trials.ts`、`node --import tsx tools/escort-warning-trials.ts`、`node --import tsx tools/escort-route-trials.ts`。这些是指定输入的对照，不是随机通关率或真人评测。结论、失败路线和控制条件见[产品评审第 09～12 节](docs/product-review.md)。
 

@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {apronPoints,clinicLight, type Point} from './clinic';
+import {apronPoints,clinicLight,clinicPass,type Point} from './clinic';
 import {relay, type ClinicRun} from './field';
 import {airView} from './air-view';
 import {duration} from './airlift';
@@ -73,8 +73,15 @@ export async function stage(host:HTMLElement,enemyCount:number,air=false) {
   }
   const lobby=cover(2.85,3.9),ward=cover(-2.05,5.5),bench=model('bench');
   const ripple=marker(0xfdd99c,1);
+  // Two short ground strokes, distinct from the soldier's ring and the gun/drone ripple.
+  const stepWave=new T.Group(),stepRadii=[.8,.64,.48,.33];
+  stepWave.visible=false;
+  const arc=new T.Mesh(new T.RingGeometry(.92,1,20,1,-.72,1.44),
+    new T.MeshBasicMaterial({color:0xffae43,transparent:true,depthWrite:false}));
+  const opposite=arc.clone();opposite.rotation.z=Math.PI;
+  stepWave.rotation.x=-Math.PI/2;stepWave.add(arc,opposite);
   const perimeter=new T.GridHelper(64,64,0x324548,0x253c3f);
-  perimeter.position.y=-.04;world.add(perimeter,ripple);
+  perimeter.position.y=-.04;world.add(perimeter,ripple,stepWave);
   const team=marker(0x81ffde,.54),transfer=marker(0xffcf72,1.35),assist=marker(0xffcd78,.48);
   const flight=air?airView(craft):undefined;
   if(flight) {
@@ -136,6 +143,20 @@ export async function stage(host:HTMLElement,enemyCount:number,air=false) {
       const phase=pulse?(g.tick-pulse.tick)/15:(g.drone.scanTicks%30)/30;
       place(ripple,pulse?.at??g.drone.at,.048);
       ripple.scale.setScalar(.35+1.6*phase);ripple.material.opacity=.9*(1-phase);
+    }
+    const foot=g.footfall,age=foot?g.tick-foot.tick:0;
+    stepWave.visible=false;
+    if(foot && age>=0 && age<12 && g.visible(foot.at)) {
+      // Keep both strokes inside the clear floor around the impact, even if a door shuts.
+      for(const radius of stepRadii) {
+        if(!clinicPass(foot.at,foot.at,g.doors,radius)) continue;
+        const phase=age/12;
+        place(stepWave,foot.at,.05);
+        stepWave.scale.setScalar(radius*(.84+.16*phase));
+        arc.material.opacity=1-phase*phase;
+        stepWave.visible=true;
+        break;
+      }
     }
     const recently=g.flash && g.tick-g.flash.tick<4?g.flash:undefined;
     const strike=g.flash?.action==='melee' && g.tick-g.flash.tick<17;
