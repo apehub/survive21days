@@ -1,0 +1,122 @@
+import {clinicLight, clinicPoints, clinicSight, type Point} from './clinic';
+import {operation} from './mission';
+
+const hz = operation.hz;
+const cruise = 6, hover = 1.8;
+const shut = {front:false, rear:false};
+// Only exterior observations. Even with both doors open the camera has no roster or indoor sight feed.
+const views = {
+  north: {name:'北窗', window:{x:.45,z:-5}, clue:'蜂鸟 · 北窗有灯光晃动，疑似有人回应，需进屋核实。'},
+  porch: {name:'门廊', window:{x:3.3,z:5}, clue:'蜂鸟 · 门廊侧窗有晃动的暗影，无法确认是否有人。'},
+};
+export interface Drone {
+  at:Point; height:number; yaw:number; phase:'ready'|'out'|'scan'|'back'; left:number;
+  target:keyof typeof views; scanTicks:number; home:Point;
+  leg:'exit'|'rise'|'cross'|'drop'|'approach';
+}
+type Command = {pilot:Point; send?:Point; recall?:boolean};
+type Report = {sound?:{at:Point; power:number; radius:number}; message?:string; clue?:string};
+
+export function createDrone():Drone {
+  return {at:{...clinicPoints.street}, height:0, yaw:0, phase:'ready', left:2,
+    target:'north', scanTicks:0, home:{...clinicPoints.street}, leg:'exit'};
+}
+
+function same(a:Point, b:Point) { return a.x === b.x && a.z === b.z; }
+
+// The porch ends at z=7, rear awning at z=-7.5. Clear their lips before changing altitude.
+function clearing(p:Point):Point {
+  if (Math.abs(p.x) <= 2.4 && p.z > 5 && p.z < 7.5) return {x:0,z:7.5};
+  if (Math.abs(p.x) <= 6.4 && p.z < -5 && p.z > -8) return {x:p.x,z:-8};
+  return p;
+}
+
+function move(d:Drone, to:Point, height:number) {
+  const dx = to.x - d.at.x, dz = to.z - d.at.z, dy = height - d.height;
+  const distance = Math.hypot(dx, dz, dy), step = (dy || height === hover ? 6 : 10) / hz;
+  if (dx || dz) d.yaw = Math.atan2(dx, dz);
+  if (distance <= step) {
+    d.at = {...to};
+    d.height = height;
+    return true;
+  }
+  d.at = {x:d.at.x + dx * step / distance, z:d.at.z + dz * step / distance};
+  d.height += dy * step / distance;
+  return false;
+}
+
+function fly(d:Drone, goal:Point) {
+  switch (d.leg) {
+    case 'exit': if (move(d, clearing(d.at), hover)) d.leg = 'rise'; break;
+    case 'rise': if (move(d, d.at, cruise)) d.leg = 'cross'; break;
+    case 'cross': if (move(d, clearing(goal), cruise)) d.leg = 'drop'; break;
+    case 'drop': if (move(d, d.at, hover)) d.leg = 'approach'; break;
+    case 'approach':
+      // If the pilot rounded a corner during descent, go over the obstruction, not through it.
+      if (clinicSight(d.at, goal, shut)) return move(d, goal, hover);
+      d.leg = 'exit';
+  }
+  return false;
+}
+
+function returnHome(d:Drone) {
+  d.phase = 'back';
+  d.leg = d.height === hover ? 'exit' : 'rise';
+}
+
+// One simulation step. send/recall are one-shot commands; ignored repeat sends never replace a flight.
+export function stepDrone(d:Drone, {pilot,send,recall}:Command):Report {
+  const outside = clinicLight(pilot) !== 'inside' && clinicSight(pilot, pilot, shut);
+  if (d.phase === 'ready') {
+    if (!send || recall) return {};
+    if (!d.left) return {message:'蜂鸟架次已用尽。'};
+    if (!outside) return {message:'蜂鸟只能在室外放飞。'};
+    const target = same(send, clinicPoints.north) ? 'north' : same(send, clinicPoints.porch) ? 'porch' : undefined;
+    if (!target) return {message:'蜂鸟只能观察诊所北窗或门廊。'};
+    d.target = target;
+    d.left--;
+    d.home = {x:pilot.x, z:pilot.z};
+    d.at = {...d.home};
+    d.height = hover;
+    d.phase = 'out';
+    d.leg = 'exit';
+    d.scanTicks = 0;
+    return {message:`蜂鸟起飞，前往${views[target].name}。`};
+  }
+
+  // The last outdoor position is the recovery point while the pilot is inside.
+  if (outside) d.home = {x:pilot.x, z:pilot.z};
+  if (recall && d.phase !== 'back') {
+    returnHome(d);
+    return {message:'蜂鸟已收到召回指令。'};
+  }
+  if (d.phase === 'back') {
+    // Below the hearing threshold on return: do not drag the last heard position to the pilot.
+    if (!fly(d, d.home)) return {};
+    d.phase = 'ready';
+    d.height = 0;
+    d.scanTicks = 0;
+    return {message:outside ? '蜂鸟已回收。' : '蜂鸟已在入屋前的室外位置回收。'};
+  }
+
+  const view = views[d.target];
+  if (d.phase === 'out') {
+    if (!fly(d, clinicPoints[d.target])) {
+      if (clinicLight(d.at) === 'inside') return {}; // roof screens the sound from the floor below
+      return {sound:{at:{...d.at}, power:8/hz, radius:4}};
+    }
+    d.phase = 'scan';
+    d.yaw = Math.atan2(view.window.x - d.at.x, view.window.z - d.at.z);
+    return {message:`蜂鸟抵近${view.name}，正在观察。`};
+  }
+
+  // Match the D1 rehearsal: 40 per second, not a 40-point impulse per frame.
+  const report:Report = {sound:{at:{...d.at}, power:40/hz, radius:10}};
+  d.scanTicks++;
+  if (d.scanTicks === 2*hz) report.clue = view.clue;
+  if (d.scanTicks === 5*hz) {
+    returnHome(d);
+    report.message = '蜂鸟观察结束，自动返航。';
+  }
+  return report;
+}
