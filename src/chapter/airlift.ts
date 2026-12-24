@@ -66,5 +66,13 @@ export class Airlift {
     }
   }
   // Only the field simulation calls this after handling lethal hits and the daylight cutoff.
-  takeOff(){this.review=false;this.lift=Math.min(duration,this.lift+1);}
+  takeOff(people:readonly Resident[]=[]) {
+    if(this.queue.length) {
+      for(const p of people) {
+        if(this.queued(p.id) && p.hp>0 && !p.arrived && !p.evading)p.status='未登机';
+      }
+      this.queue.length=0;
+    }
+    this.review=false;this.lift=Math.min(duration,this.lift+1);
+  }
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {ClinicRun} from '../src/chapter/field';
+import {duration} from '../src/chapter/airlift';
 import {dayLimit} from '../src/chapter/mission';
 import {walker} from '../src/chapter/pursuit';
 
@@ -11,12 +12,15 @@ function start() {
   g.step({skipDrop:true});g.enemies=[];
   return g;
 }
-function queue() {
-  const g=start();g.at={...hatch};
+function queue(withPatient=false) {
+  const g=start();
+  if(withPatient) {g.at={x:3.2,z:-.8};g.step(interact);}
+  g.at={...hatch};
   const [yu,shen]=g.convoy.people;
   yu.at={x:4.1,z:20};shen.at={x:3.25,z:20};
   for(const p of [yu,shen])p.joined=p.seen=true;
   g.step({orders:[{kind:'move',ids:['yu','shen'],to:g.objective}]});
+  if(withPatient)g.step(interact);
   return g;
 }
 function checkQueue(g:ClinicRun,outside:number,names:string[]) {
@@ -57,20 +61,38 @@ test('排队者仍属在外；改令退出、同一步倒下时，计数和名�
   assert.match(g.ledger.join(),/俞平 · 倒下/);checkQueue(g,1,[]);
 });
 
-test('取消保留队列，让路后按票登机；直接关舱则在外人员不再排队也不补登',()=>{
-  for(const cancel of [false,true]) {
-    const g=queue();g.step(interact);
-    const snapshot=g.departureCheck;checkQueue(g,2,['俞平','沈岚']);
-    g.step({departure:cancel?'cancel':'confirm'});
-    if(cancel) {
-      assert.deepEqual(g.departureCheck,snapshot);
-      for(let i=0;i<45;i++)g.step(i<15?{dz:-1}:{});
-      assert.deepEqual(g.air!.boarded.map(t=>t.id),['yu','shen']);
-      assert.equal(g.departureCheck!.boarded,2);checkQueue(g,0,[]);
-    } else {
-      assert.equal(g.air!.lift,1);assert.equal(g.departureCheck!.boarded,0);checkQueue(g,2,[]);
-    }
-  }
+test('取消保留队列，让路后按票登机',()=>{
+  const g=queue();g.step(interact);
+  const snapshot=g.departureCheck;checkQueue(g,2,['俞平','沈岚']);
+  g.step({departure:'cancel'});
+  assert.deepEqual(g.departureCheck,snapshot);
+  assert.equal(g.air!.leader,'yu');assert.equal(g.air!.waiting,2);
+  for(let i=0;i<45;i++)g.step(i<15?{dz:-1}:{});
+  assert.deepEqual(g.air!.boarded.map(t=>t.id),['yu','shen']);
+  assert.equal(g.departureCheck!.boarded,2);checkQueue(g,0,[]);
+});
+
+test('关舱立即清空队列，保留张伯的实名票，队首与队尾都不能补登',()=>{
+  const g=queue(true),air=g.air!;g.step(interact);
+  const tickets=air.boarded.slice();assert.deepEqual(tickets.map(t=>t.id),['zhang']);
+  checkQueue(g,2,['俞平','沈岚']);
+  g.step({departure:'confirm'});
+  assert.equal(air.lift,1);assert.equal(air.waiting,0);assert.equal(air.leader,undefined);
+  assert.ok(g.convoy.people.every(p=>p.status==='未登机'));
+  checkQueue(g,2,[]);
+  for(let i=1;i<duration;i++)g.step({interact:true});
+  assert.equal(g.end,'departed');assert.equal(air.evacuated,1);
+  assert.deepEqual(air.boarded,tickets);checkQueue(g,2,[]);
+});
+
+test('关舱当步倒下或暂避的排队者保留真实状态',()=>{
+  const g=queue(),[yu,shen]=g.convoy.people;g.step(interact);
+  yu.hp=1;g.enemies=[walker({x:4.1,z:19.5})];
+  g.enemies[0].alert.arousal=90;g.enemies[0].alert.level=3;
+  g.step({departure:'confirm'});
+  assert.equal(g.air!.lift,1);assert.equal(g.air!.waiting,0);assert.equal(g.air!.leader,undefined);
+  assert.equal(yu.status,'倒下');assert.ok(shen.evading);assert.match(shen.status,/暂避/);
+  checkQueue(g,1,[]);
 });
 
 for(const remaining of [90,91])test(`确认时剩 ${remaining} 步：预警与实际飞离、逐人账目一致`,()=>{

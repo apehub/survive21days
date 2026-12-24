@@ -247,7 +247,7 @@ export class ClinicRun {
     if(this.tick>=dayLimit) {this.end='sunset';return;}
     if(air && input.departure==='confirm') {
       // Confirmation freezes the manifest that was just reviewed. Nobody can slip in this step.
-      air.takeOff();this.moving=false;this.notice=undefined;return;
+      air.takeOff(group.people);this.moving=false;this.notice=undefined;return;
     }
     if(handoff) {
       if(!air || air.board('zhang',this.at,this.doors,this.tick)) {
