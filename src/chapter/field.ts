@@ -1,0 +1,157 @@
+import {clinicLight,clinicPass,clinicPoints,clinicSight,thresholds,type Doors,type Point} from './clinic';
+import {operation,dayLimit,type Approach} from './mission';
+import {distance,heading,pursue,walker} from './pursuit';
+import {createCombat,stepCombat} from './combat';
+import {createDrone,stepDrone} from './drone';
+
+const hz=operation.hz;
+export const relay:Point={x:-7,z:10};
+const doors=['front','rear'] as const;
+const names={front:'正门',rear:'后门'};
+const positions=[{x:-2.5,z:8.75},{x:7.5,z:7},{x:3.6,z:-9.4},{x:-8,z:-2.8}];
+export type Input={dx?:number;dz?:number;aim?:Point;sprint?:boolean;interact?:boolean;lower?:boolean;
+  shoot?:boolean;melee?:boolean;reload?:boolean;swap?:boolean;drone?:'north'|'porch'};
+type Sound={at:Point;power:number;radius:number};
+type End='recall'|'sunset'|'relay';
+type Notice={text:string;until:number;priority:number};
+export class ClinicRun {
+  tick=0;
+  at={x:0,z:10.5}; yaw=Math.PI; hp=120; moving=false; hurt=0;
+  doors:Doors={front:false,rear:false}; enemies=positions.map(walker);
+  combat=createCombat(); drone=createDrone();
+  patient={...clinicPoints.bedside}; onBed=true; seen=false; carrying=false;
+  notice?:Notice; clue=''; clueAt=0;
+  end?:End;
+  report={stepsCarried:0,shots:0,swings:0,hits:0,damage:0,firstPursuit:0,met:0,firstLift:0};
+  flash?:{action:'rifle'|'pistol'|'melee';at:Point;to:Point;tick:number;hit:boolean};
+  private pace=0;
+  constructor(readonly approach:Approach='foot') {}
+
+  visible(p:Point) { return distance(this.at,p)<=11 && clinicSight(this.at,p,this.doors); }
+  get nearDoor() {
+    return doors.find(k=>distance(this.at,thresholds[k])<=1.42 &&
+      clinicSight(this.at,thresholds[k],{...this.doors,[k]:true}));
+  }
+  get canLift() { return !this.carrying && this.seen && distance(this.at,this.patient)<=1.12 && this.visible(this.patient); }
+  get canRelay() { return this.carrying && distance(this.at,relay)<1.4; }
+  get action() {
+    if(this.canRelay) return 'E  在街角交接';
+    if(this.canLift) return 'E  背起张伯 · 切换手枪';
+    const gate=this.nearDoor;
+    if(gate) return `E  ${this.doors[gate]?'关':'开'}${names[gate]}`;
+    if(this.carrying) return 'F  放下伤员 · 负重步伐会惊动近处';
+    if(this.seen) return '靠近伤员 · E 背起';
+    if(clinicLight(this.at)==='inside') return this.at.z>.8?'前厅 · 从左侧缺口深入':'查找呼救者 · 注意药柜背面';
+    return 'WASD 移动　靠近入口按 E';
+  }
+  private tell(text:string,priority=1,ticks=74) {
+    if(!this.notice || this.notice.until<=this.tick || this.notice.priority<=priority)
+      this.notice={text,until:this.tick+ticks,priority};
+  }
+  private operate(gate:keyof Doors,sounds:Sound[]) {
+    const next={...this.doors,[gate]:!this.doors[gate]};
+    const footprints=[this.at,...this.enemies.filter(e=>e.hp>0).map(e=>e.at)];
+    if(!this.carrying) footprints.push(this.patient);
+    if(footprints.some(p=>!clinicPass(p,p,next))) {
+      this.tell('门口有人 · 让出门槛后再关门',3); return;
+    }
+    this.doors=next;
+    sounds.push({at:thresholds[gate],power:21,radius:6});
+    this.tell(`${names[gate]}已${next[gate]?'打开':'关闭'}`);
+  }
+  private lower() {
+    // A blocked drop is rejected, not projected through a wall to the nearest room.
+    for(const angle of [0,Math.PI/2,-Math.PI/2,Math.PI]) {
+      const a=this.yaw+angle;
+      const p={x:this.at.x+.88*Math.sin(a),z:this.at.z+.88*Math.cos(a)};
+      if(!clinicPass(this.at,p,this.doors) || doors.some(k=>distance(p,thresholds[k])<.78) ||
+          this.enemies.some(e=>e.hp>0 && distance(p,e.at)<1.6)) continue;
+      this.patient=p; this.carrying=false; this.tell('已放下张伯 · 仍需转移',2); return;
+    }
+    this.tell('附近没有安全落脚点 · 仍在背负',3);
+  }
+  private move(input:Input,sounds:Sound[]) {
+    this.moving=false;
+    const x=input.dx??0,z=input.dz??0,len=Math.hypot(x,z);
+    const sprint=!!input.sprint && !this.carrying;
+    if(!len) return;
+    const speed=(this.carrying?2:sprint?5:3)/hz;
+    const dx=x*speed/len,dz=z*speed/len;
+    for(const [i,j] of [[dx,dz],[dx,0],[0,dz]]) {
+      if(!i && !j) continue;
+      const p={x:this.at.x+i,z:this.at.z+j};
+      if(!clinicPass(this.at,p,this.doors)) continue;
+      const blocked=this.enemies.some(e=>e.hp>0 && distance(p,e.at)<.63 && distance(p,e.at)<distance(this.at,e.at));
+      if(blocked) { sounds.push({at:{...this.at},power:28,radius:2}); continue; }
+      this.at=p; this.moving=true;
+      if(!input.aim) this.yaw=Math.atan2(i,j);
+      sounds.push({at:p,power:(sprint?25:5)/hz,radius:sprint?9:6});
+      // The brace lands on footfall, not once per key press. Repeated tapping cannot silence it.
+      if(this.carrying && ++this.pace%14===1) sounds.push({at:p,power:18,radius:5});
+      break;
+    }
+  }
+  step(input:Input={}) {
+    if(this.end) return;
+    this.tick++;
+    const sounds:Sound[]=[];
+    if(this.notice && this.tick>=this.notice.until) this.notice=undefined;
+    if(this.hurt>0) this.hurt--;
+    this.move(input,sounds);
+    const aim=input.aim??{x:this.at.x+Math.sin(this.yaw)*10,z:this.at.z+Math.cos(this.yaw)*10};
+    if(distance(this.at,aim)>.01) this.yaw=heading(this.at,aim);
+    if(!this.seen && this.visible(this.patient)) {
+      this.seen=true; this.report.met=this.tick;
+      this.tell('张伯：“我走不了。你背得动我吗？”',2,108);
+    }
+    let handoff=false;
+    if(input.lower && this.carrying) this.lower();
+    else if(input.interact) {
+      const gate=this.nearDoor;
+      if(this.canRelay) handoff=true;
+      else if(this.canLift) {
+        this.carrying=true; this.onBed=false; this.report.firstLift||=this.tick;
+        this.tell('外骨骼承重 · 仅能用手枪，往西南街角走',3,96);
+      } else if(gate) this.operate(gate,sounds);
+      else this.tell('请靠近门、伤员或街角接力点');
+    }
+    if(this.carrying) { this.patient={...this.at}; this.report.stepsCarried++; }
+    const send=input.drone??(this.tick===1 && this.approach==='drone'?'north':undefined);
+    const recall=!!send && this.drone.phase!=='ready';
+    const indoor=clinicLight(this.at)==='inside';
+    const flight=stepDrone(this.drone,{pilot:this.at,send:send && !recall && !indoor?clinicPoints[send]:undefined,recall});
+    if(flight.sound) sounds.push(flight.sound);
+    if(send && indoor && !recall) this.tell('室内无法放飞 · 移至屋外',3);
+    else if(flight.message) this.tell(flight.message);
+    if(flight.clue) { this.clue=flight.clue; this.clueAt=this.tick; this.tell(flight.clue,2,122); }
+    const shot=stepCombat(this.combat,{at:this.at,aim,doors:this.doors,targets:this.enemies,carrying:this.carrying,
+      shoot:input.shoot,melee:input.melee,reload:input.reload,swap:input.swap,hurt:this.hurt===8});
+    if(shot.message) this.tell(shot.message);
+    if(shot.sound) sounds.push(shot.sound);
+    if(shot.action) {
+      if(shot.action==='melee') this.report.swings++; else this.report.shots++;
+      const target=shot.hit===undefined?undefined:this.enemies[shot.hit];
+      if(target) { target.hp=Math.max(0,target.hp-shot.damage); target.hit=6; this.report.hits++; }
+      let to=target?.at;
+      if(!to) {
+        to={...this.at};
+        for(let t=.25;t<=Math.min(distance(this.at,aim),shot.action==='pistol'?10:16);t+=.25) {
+          const p={x:this.at.x+t*Math.sin(this.yaw),z:this.at.z+t*Math.cos(this.yaw)};
+          if(!clinicSight(this.at,p,this.doors)) break;
+          to=p;
+        }
+      }
+      this.flash={action:shot.action,at:{...this.at},to:{...to},tick:this.tick,hit:!!target};
+    }
+    for(const e of this.enemies) {
+      const damage=pursue(e,this.at,this.doors,sounds);
+      if(e.alert.intent==='chase' && e.hp>0) this.report.firstPursuit||=this.tick;
+      if(!damage) continue;
+      this.report.damage+=Math.min(this.hp,damage); this.hp=Math.max(0,this.hp-damage);
+      this.hurt=9; this.tell(`遭到攻击 · 生命 −${damage}`,4,30);
+    }
+    if(this.hp===0) { this.end='recall'; this.carrying=false; }
+    else if(this.tick>=dayLimit) this.end='sunset';
+    else if(handoff) { this.end='relay'; this.carrying=false; }
+  }
+}
