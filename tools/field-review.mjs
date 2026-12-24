@@ -148,12 +148,37 @@ async function click(selector){
   await mouse('mousePressed',at);await mouse('mouseReleased',at);
 }
 const advance=ticks=>evaluate(n=>window.fieldReview.advance(n),ticks);
-async function key(code,ticks=0){
+function keyEvent(code,type,autoRepeat=false){
   const key=code==='Space'?' ':['Escape','Tab','Enter'].includes(code)?code:code.slice(-1).toLowerCase();
   const windowsVirtualKeyCode=code==='Escape'?27:code==='Tab'?9:code==='Enter'?13:key.toUpperCase().charCodeAt(0);
-  await page('Input.dispatchKeyEvent',{type:'rawKeyDown',key,code,windowsVirtualKeyCode});
+  // Include the character for native button activation, not just a raw keydown handler.
+  const text=type==='keyDown'&&code==='Enter'?'\r':undefined;
+  return page('Input.dispatchKeyEvent',{type,key,code,windowsVirtualKeyCode,autoRepeat,text});
+}
+async function key(code,ticks=0){
+  await keyEvent(code,'rawKeyDown');
   if(ticks)await advance(ticks);
-  await page('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode});
+  await keyEvent(code,'keyUp');
+}
+async function switchTabs(){
+  const {targetInfo}=await page('Target.getTargetInfo');
+  const {targetId}=await send('Target.createTarget',{url:'about:blank',browserContextId:targetInfo.browserContextId});
+  await send('Target.activateTarget',{targetId});
+  await evaluate(()=>new Promise((resolve,reject)=>{
+    // The overlay can already be open. Require real focus loss as well as a paused field.
+    const overlay=document.querySelector('#c1-overlay');
+    const watcher=new MutationObserver(check);
+    const timer=setTimeout(()=>reject(Error('Switching tabs did not blur and pause the field')),5000);
+    function check(){
+      if(overlay.hidden || (!document.hidden&&document.hasFocus()))return;
+      watcher.disconnect();clearTimeout(timer);
+      window.removeEventListener('blur',check);document.removeEventListener('visibilitychange',check);resolve();
+    }
+    window.addEventListener('blur',check);document.addEventListener('visibilitychange',check);
+    watcher.observe(overlay,{attributes:true});check();
+  }));
+  await send('Target.closeTarget',{targetId});await page('Page.bringToFront');
+  await evaluate(()=>window.fieldReview.painted());
 }
 
 // FIELD_CONVOY=1: check the other signed-order entry without sim hooks.
@@ -203,17 +228,7 @@ async function convoy(width,height,hud,shot){
   await key('KeyX',1);assert.ok((await state()).names.every(n=>n.includes('等候')));
   await key('KeyC',1);assert.ok((await state()).names.some(n=>n.includes('靠拢')));
   await key('Tab');await key('KeyT');
-  const {targetInfo}=await page('Target.getTargetInfo');
-  const {targetId}=await send('Target.createTarget',{url:'about:blank',browserContextId:targetInfo.browserContextId});
-  await send('Target.activateTarget',{targetId});
-  await evaluate(async()=>{if(!document.querySelector('#c1-overlay').hidden)return;
-    await new Promise((resolve,reject)=>{
-      const watcher=new MutationObserver(()=>{if(!document.querySelector('#c1-overlay').hidden){watcher.disconnect();clearTimeout(timer);resolve();}});
-      const timer=setTimeout(()=>reject(Error('Switching tabs did not pause the field')),5000);
-      watcher.observe(document.querySelector('#c1-overlay'),{attributes:true});
-    });
-  });
-  await send('Target.closeTarget',{targetId});await page('Page.bringToFront');
+  await switchTabs();
   await hud({result:/行动暂停/,gun:/步枪24/});assert.ok(!(await state()).planning);
   await click('#c1-resume');await advance(0);await advance(10);await hud({gun:/步枪24/});
   await key('Escape');await click('#c1-restart');await advance(0);assert.ok(!(await state()).roster);
@@ -231,6 +246,101 @@ async function convoy(width,height,hud,shot){
   await hud({result:/街角交接完成/});const end=await state();assert.match(end.details,/交接3人.*尚未登机/);
   assert.match(end.details,/用弹.*0发.*0次/);assert.match(end.details,/俞平.*出门.*沈岚.*出门/);
   await shot('convoy-result');await click('#c1-leave');
+}
+
+// Walk from the drop to the hatch without ever reaching the clinic.
+async function emptyFlight(hud,shot,text){
+  const focus=async id=>assert.equal(await evaluate(()=>document.activeElement.id),'c1-'+id,'departure focus');
+  const anonymous=async()=>{
+    assert.doesNotMatch(await evaluate(()=>document.body.innerText),/俞平|沈岚|张伯/);
+    assert.match(await text('details'),/未核实/);
+  };
+  const atStep={action:/核对登机名单/,gun:/步枪24\/48/},review={result:/离场前核对/};
+  await key('KeyD',130);await key('KeyE',1); // One metre north: near the ramp is not on it.
+  await hud({action:/靠近西侧踏板/});await key('KeyS',10);await hud(atStep);
+
+  // Hold Enter before opening the review. Its native repeat must not activate a newly focused button.
+  await keyEvent('Enter','keyDown');await keyEvent('KeyE','rawKeyDown');await advance(1);
+  const first=await hud(review);await focus('resume');await anonymous();
+  assert.match(await text('depart'),/空载/);assert.match(await text('details'),/已登机0人.*已接应未登机0人/);
+  assert.match(await text('deadline'),/距日落.*实秒.*飞离需3实秒/);await shot('air-empty-review');
+  await key('Tab');await focus('depart');await keyEvent('Enter','keyDown',true);await keyEvent('Enter','keyUp');
+  await advance(90);assert.equal((await hud(review)).time,first.time,'held Enter must not take off');
+  await key('Escape');await advance(0);await keyEvent('KeyE','rawKeyDown',true);await advance(30);
+  await keyEvent('KeyE','keyUp');assert.notEqual((await hud(atStep)).time,first.time,'Esc resumes the field despite held E');
+
+  // Lose focus before the first tick: neither a queued shot nor movement nor E has fired yet.
+  const aim=await evaluate(point,'#c1-scene canvas',.42,.44);
+  await mouse('mousePressed',aim);await mouse('mouseReleased',aim);
+  await keyEvent('KeyA','rawKeyDown');await keyEvent('KeyE','rawKeyDown');await switchTabs();
+  await hud({result:/行动暂停/,gun:atStep.gun});await key('Escape');await advance(0);await advance(12);
+  await keyEvent('KeyA','keyUp');await keyEvent('KeyE','keyUp');await hud(atStep);
+
+  // Losing focus inside the modal keeps the manifest frozen but disarms the departure button.
+  await key('KeyE',1);await key('Tab');await focus('depart');await switchTabs();
+  await hud(review);await focus('resume');await key('Tab');await focus('depart');await key('Space');
+  await advance(0);await advance(1);await hud(atStep);
+  await key('KeyE',1);await hud(review);await anonymous();await key('Tab');await focus('depart');
+  await keyEvent('Enter','keyDown');await keyEvent('Enter','keyUp');await advance(0);
+  // Confirmation is flight tick 1. The last airborne tick is not yet a report, even with nobody aboard.
+  await advance(88);await hud({mission:/离场.*98%/,gun:atStep.gun});
+  await advance(1);await hud({result:/已飞离.*无居民撤离/});await anonymous();
+  assert.match(await text('details'),/已登机0人.*已撤离0人.*用弹.*0发.*0次/);await shot('air-empty-result');
+}
+
+// FIELD_AIR=1: the same offline client and real controls, including both mouse bursts.
+async function airlift(width,height,hud,shot){
+  const text=id=>evaluate(id=>{
+    const el=document.querySelector('#c1-'+id);
+    if(!el)throw Error('Missing #c1-'+id);
+    return el.innerText.replace(/\s/g,'');
+  },id);
+  await click('#c1-air');await evaluate(waitForScene);await advance(0);
+  await hud({mission:/空投中/,action:/跳过空投/,time:/06:00/});await shot('air-drop');
+  await key('KeyG',36);await key('Escape');await advance(72);
+  await hud({result:/行动暂停/,time:/06:00/,uav:/待命.*2架次/});
+  await click('#c1-resume');await advance(0);
+  const pointer={x:width*.5,y:height*.45};await mouse('mousePressed',pointer);
+  await key('KeyD',54);await advance(1);await mouse('mouseReleased',pointer);
+  await hud({time:/06:00/,gun:/步枪24/,mission:/求救信号/});await shot('air-landing');
+  await emptyFlight(hud,shot,text);
+  await click('#c1-restart');await advance(0);await key('Space',1);
+  await hud({time:/06:00/,mission:/求救信号/,gun:/步枪24/});
+  await key('KeyD',80);await key('KeyW',85);
+  // At (0,10.5) the camera is centred; aim at torso height, not the ground plane.
+  const px=width/(2*Math.min(10.9,6.3*width/height));
+  async function burst(x,z){
+    const at={x:width/2+x*px,y:height/2+px*((z-10.5)*28-.9*18)/Math.hypot(28,18)};
+    await mouse('mousePressed',at);await advance(11);await mouse('mouseReleased',at);
+  }
+  await burst(-2.5,8.75);await advance(10);await burst(6.4,9.46);await advance(28);
+  await hud({gun:/步枪18\/48/,health:/120\/120/});
+  await key('KeyW',45);await key('KeyE',1);await key('KeyW',32);await key('KeyA',19);
+  await hud({action:/接应俞平/});await key('KeyE',1);await key('KeyW',41);await key('KeyD',35);
+  await hud({action:/接应沈岚/});await key('KeyE',1);await key('KeyD',11);await key('KeyE',1);
+  await hud({health:/背负/,gun:/手枪10/});await key('KeyT');
+  assert.match(await text('preview'),/俞平、沈岚.*河堤登机/);await shot('air-orders');
+  await key('Enter');await advance(0);await advance(91);
+  await key('KeyA',69);await key('KeyS',62);await key('KeyD',28);await key('KeyS',258);
+  await hud({health:/120\/120背负/});assert.match(await text('next'),/已登机2人/);
+  await shot('air-approach');await key('KeyD',75);await hud({action:/交给机组/});await shot('air-step');
+  await key('KeyE',1);await hud({health:/单兵/,action:/核对登机名单/});await key('KeyE',1);
+  const review=await hud({result:/离场前核对/});await advance(90);
+  assert.equal((await hud({result:/离场前核对/})).time,review.time);
+  const manifest=await text('details');assert.match(manifest,/已登机3人.*未登机0人/);
+  assert.equal(manifest.match(/已登机，待确认/g)?.length,3);await shot('air-review');
+  await click('#c1-resume');await advance(0);await key('KeyA',10);await key('KeyE',1);
+  await hud({action:/靠近西侧踏板/});assert.match(await text('next'),/已登机3人/);
+  await key('KeyD',10);await key('KeyE',1);await hud({result:/离场前核对/});
+  assert.equal((await text('details')).match(/已登机，待确认/g)?.length,3,'round trip preserves boarded passengers');
+  await click('#c1-depart');await advance(0);
+  await key('KeyT',44);await hud({mission:/离场.*50%/});await shot('air-lift');
+  await key('Escape');await hud({result:/行动暂停/});assert.match(await text('details'),/已登机3人已撤离0人/);
+  await click('#c1-resume');await advance(0);await advance(44);await hud({mission:/离场.*98%/});
+  await advance(1);await hud({result:/已飞离.*诊所撤离记录/});const report=await text('details');
+  assert.match(report,/已登机3人已撤离3人.*俞平·已撤离.*沈岚·已撤离.*张伯·已撤离/);
+  assert.match(report,/6发.*生命损失0.*背负登机/);assert.doesNotMatch(report,/街角|已登机，待确认/);
+  await shot('air-result');await click('#c1-leave');
 }
 
 async function review(width,height){
@@ -262,6 +372,13 @@ async function review(width,height){
   }
   await click('#c1-accept');await click('#c1-confirm');
   const order=await read('order');assert.match(order,/北街诊所.*地面接近/);
+  if(process.env.FIELD_AIR==='1') {
+    await airlift(width,height,hud,shot);
+    assert.equal(await read('order'),order,'same signed order after flight');
+    assert.deepEqual(errors,[]);await send('Target.disposeBrowserContext',{browserContextId});
+    console.log(size,'airlift: drop, skip, repeat, blur, empty flight, 6 rounds, 3 aboard, cancel, seal, flight, isolation',shots.length);
+    return;
+  }
   if(process.env.FIELD_CONVOY==='1') {
     await convoy(width,height,hud,shot);
     assert.equal(await read('order'),order,'same signed order after convoy');

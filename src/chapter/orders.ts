@@ -5,7 +5,7 @@ import type {Resident,ResidentId,Directive,OrderKind} from './escort';
 type Hooks={
   freeze:(active:boolean)=>void; issue:(d:Directive)=>void;
   ground:(x:number,y:number)=>Point; project:(p:Point,h:number)=>{x:number;y:number};
-  visible:(p:Point)=>boolean; relay:Point; valid:(d:Directive)=>string;
+  visible:(p:Point)=>boolean; relay:Point; air?:boolean; valid:(d:Directive)=>string;
 };
 type Draft={person?:ResidentId;kind?:OrderKind;to?:Point};
 const commands=[['Z','follow','跟随'],['X','hold','等候'],['C','rally','靠拢后停'],['V','move','点地']] as const;
@@ -31,7 +31,7 @@ export function orderPanel(host:HTMLElement,hooks:Hooks) {
     </section>
     <div class="order-bar" role="group" aria-label="同行人员命令"><strong></strong>
       ${commands.map(([key,kind,label])=>`<button data-command="${kind}"><kbd>${key}</kbd> ${label}</button>`).join('')}
-      <button id="c1-send-relay"><kbd>T</kbd> 街角</button>
+      <button id="c1-send-relay"><kbd>T</kbd> ${hooks.air?'登机':'街角'}</button>
     </div>`;
   host.append(root);
   const el=(q:string)=>root.querySelector<HTMLElement>(q)!;
@@ -156,9 +156,9 @@ export function orderPanel(host:HTMLElement,hooks:Hooks) {
       text(item.name,r.name);text(item.role,r.id==='shen'?'医护':'居民');
       text(item.hp,`${Math.max(0,Math.ceil(r.hp))}/80`);
       item.meter.style.width=Math.max(0,Math.min(100,r.hp/80*100))+'%';
-      const place=clinicLight(r.at)!=='inside'?(r.at.z>=5?'南街':r.at.z<=-5?'后巷':'侧巷'):r.at.z>.8?'前厅':'内间';
+      const place=r.at.z>12?'河堤':clinicLight(r.at)!=='inside'?(r.at.z>=5?'南街':r.at.z<=-5?'后巷':'侧巷'):r.at.z>.8?'前厅':'内间';
       const state=r.evading?(r.moving?'暂避':'退路受阻'):r.status;
-      text(item.status,r.hp<=0?'倒下':r.arrived?'已到街角':`${critical?'危急':place} · ${state}`);
+      text(item.status,r.hp<=0?'倒下':r.arrived?(hooks.air?'已登机':'已到街角'):`${critical?'危急':place} · ${state}`);
       if(draft && able(r) && hooks.visible(r.at)) {
         const {x,y,radius}=footprint(r.at);
         ring.style.left=x+'px';ring.style.top=y+'px';ring.style.width=(radius*2.5)+'px';
@@ -170,7 +170,7 @@ export function orderPanel(host:HTMLElement,hooks:Hooks) {
     pressed(relay,street);target.hidden=!draft?.to;
     if(!draft){text(preview,'');text(validation,'');execute.disabled=true;return;}
     const order=directive(),error=order?hooks.valid(order):'';
-    const action=street?'前往街角':draft.to?'前往标记':buttons.find(b=>b.kind===draft?.kind)?.label;
+    const action=street?(hooks.air?'前往河堤登机':'前往街角'):draft.to?'前往标记':buttons.find(b=>b.kind===draft?.kind)?.label;
     text(preview,selected.map(r=>r.name).join('、')+(action?' · '+action:''));
     text(validation,error || (order?'可执行 · Enter 确认':draft.kind==='move'?'请点地面选择落点':'请在下方选择命令'));
     validation.classList.toggle('blocked',!!error);execute.disabled=!order || !!error;

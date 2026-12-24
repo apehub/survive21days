@@ -1,8 +1,9 @@
 import './run.css';
 import {stage} from './stage';
 import {ClinicRun,relay,type Input} from './field';
-import {clinicLight,thresholds,type Point} from './clinic';
-import {daylight,operation,type Approach} from './mission';
+import {apronPoints,clinicLight,thresholds,type Point} from './clinic';
+import {duration} from './airlift';
+import {daylight,dayLimit,operation,type Approach} from './mission';
 import {reaction} from './rehearsal';
 import {distance} from './pursuit';
 import {orderPanel} from './orders';
@@ -13,7 +14,7 @@ const controls=`<dl><dt>WASD　/　Shift</dt><dd>移动 / 冲刺</dd><dt>E　/�
   <dt>G　/　H</dt><dd>侦察北窗 / 门廊，飞行中召回</dd><dt>滚轮　/　Esc</dt><dd>缩放 / 暂停</dd></dl>`;
 const hud=`<div id="c1-hud" hidden>
   <div class="field-top"><div class="field-job"><small>第七小队　/　北街诊所 · 转移演练</small><strong id="c1-mission"></strong><span id="c1-next"></span></div>
-  <div class="field-clock"><b id="c1-time"></b><small id="c1-light"></small></div>
+  <div class="field-clock"><b id="c1-time"></b><small id="c1-light"></small><small id="c1-window"></small></div>
   <div class="field-tools"><button id="c1-pause" aria-label="暂停与操作说明">暂停　Esc</button><div id="c1-uav"></div><div id="c1-clue"></div></div></div>
   <div id="c1-tags"></div><div id="c1-aim"></div>
   <div class="field-bottom"><div id="c1-health"><small>七队　/　01</small><strong></strong><div><i></i></div></div>
@@ -22,13 +23,15 @@ const hud=`<div id="c1-hud" hidden>
 </div><div id="c1-overlay" hidden><div role="dialog" aria-modal="true" aria-labelledby="c1-result">
   <small>北街诊所　 /　 局部演练</small><h2 id="c1-result"></h2><div id="c1-details"></div>
   <div class="field-choices"><button id="c1-resume">继续行动</button><button id="c1-restart">重新演练</button><button id="c1-leave">返回行动单</button></div></div></div>`;
-const hz=operation.hz;
+const hz=operation.hz,sunset=daylight(dayLimit).time;
+// The world clock shows minutes. Keep adjacent ticks distinct at the flight cutoff, without rounding time up.
+const seconds=(ticks:number)=>Math.floor(ticks*100/hz)/100;
 const names={sun:'直晒',shade:'屋影',inside:'室内'};
 const phases={ready:'待命',out:'飞往',scan:'观察',back:'返航'};
 const maps:Record<string,Input>={KeyQ:{swap:true},KeyR:{reload:true},KeyE:{interact:true},KeyF:{lower:true},KeyG:{drone:'north'},KeyH:{drone:'porch'}};
 const text=(element:HTMLElement,value:string)=>{if(element.textContent!==value) element.textContent=value;};
 
-export async function exercise(mode:Approach,exit:()=>void,crew=false) {
+export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=false) {
   const root=document.createElement('section');root.id='c1-fieldview';
   root.innerHTML=`<div id="c1-scene"></div><div id="c1-loading">正在载入北街诊所…</div>${hud}`;
   document.body.append(root);
@@ -36,9 +39,9 @@ export async function exercise(mode:Approach,exit:()=>void,crew=false) {
   const $=(id:string)=>el('#c1-'+id);
   const abort=new AbortController(),options={signal:abort.signal};
   let g=new ClinicRun(mode,crew);
-  if(crew) text(el('.field-job small'),'第七小队　/　北街诊所 · 队尾过街');
+  if(crew) text(el('.field-job small'),g.air?'第七小队　/　诊所 → 河堤':'第七小队　/　北街诊所 · 队尾过街');
   let view:Awaited<ReturnType<typeof stage>>;
-  try {view=await stage($('scene'),g.enemies.length);}
+  try {view=await stage($('scene'),g.enemies.length,!!g.air);}
   catch(e) {
     $('loading').textContent='无法载入演练场：'+String(e);
     const button=document.createElement('button');button.textContent='返回行动单';
@@ -52,7 +55,7 @@ export async function exercise(mode:Approach,exit:()=>void,crew=false) {
   const orders=crew?orderPanel($('hud'),{
     freeze(active){flush();root.classList.toggle('tactical',active);if(!active)canvas.focus({preventScroll:true});},
     issue(d){pending.push(d);},ground:(x,y)=>view.aim(x,y,true),project:view.project,
-    visible:p=>g.visible(p),relay,valid:d=>g.convoy.preview(d,g),
+    visible:p=>g.visible(p),relay:g.objective,air:!!g.air,valid:d=>g.convoy.preview(d,g),
   }):undefined;
   const tagList=Array.from({length:g.enemies.length+2+g.convoy.people.length},()=>{
     const span=document.createElement('span'); $('tags').append(span);return span;
@@ -70,7 +73,14 @@ export async function exercise(mode:Approach,exit:()=>void,crew=false) {
     view.draw(g);
     const d=g.drone,light=clinicLight(g.at),c=g.combat,ammo=c[c.weapon];
     const clock=daylight(g.tick),hover=d.phase==='scan';
-    text($('time'),clock.time);text($('light'),names[light]+'　/　18:00 日落');
+    text($('time'),clock.time);text($('light'),`${names[light]}　/　${sunset} 日落`);
+    if(g.air) {
+      const check=!g.end && !g.air.drop && (g.atHatch || clock.remaining<=2*duration/hz)?g.departureCheck:undefined;
+      // Opening the review itself costs a step. Before then show time, not a promise to make the flight.
+      const late=!g.air.ready && check?.canFinish===false;
+      text($('window'),check?`${late?'来不及飞离 · 剩':'距日落'} ${seconds(check.remainingTicks)} 实秒`:'');
+      $('window').classList.toggle('late',late);
+    }
     text($('mission'),g.end==='relay'?'张伯已在街角交接':g.carrying?'把张伯送到西南街角':g.seen?'接应行动不便的张伯':'查明诊所里还有谁');
     text($('next'),g.carrying || g.end==='relay'?'街角接力，不是最终撤离':g.seen?'先确认退路，背负后只能用手枪':light==='inside'?'隔墙会挡住视线 · 留意两侧通道':'昨日 17:26　邻组在后窗看见灯光');
     if(orders) {
@@ -79,10 +89,13 @@ export async function exercise(mode:Approach,exit:()=>void,crew=false) {
       root.classList.toggle('commanding',met);
       orders.paint(team);
       const lead=team.find(p=>p.seen && !p.joined && g.visible(p.at));
-      const task=g.carrying?'把张伯送到街角':lead?`接应${lead.name}`:g.convoy.patientAt?'核对仍在现场的人':g.seen?'安排过街，再转移张伯':met?'查找内间的灯光':'核实诊所求救信号';
+      const air=g.air;
+      const task=g.carrying?(air?'背张伯到河堤西侧舱门':'把张伯送到街角'):lead?`接应${lead.name}`:g.convoy.patientAt?(air?'核对名单，决定是否折返':'核对仍在现场的人'):g.seen?'安排过街，再转移张伯':met?'查找内间的灯光':'核实诊所求救信号';
       const heading=rear?`${rear.name} · ${rear.evading?'需要掩护':rear.status.split(' · ')[0]}`:task;
-      text($('mission'),g.end?'本次演练已结束':heading);
-      text($('next'),`街角已交接 ${g.convoy.count} 人 · ${active.length?'Tab 指挥 / T 去街角':met?'Esc 核对名单':'靠近当事人按 E'}`);
+      const phase=air?.drop?'空投中 · 西南降落点':air?.lift?'关舱离场 · '+Math.floor(100*air.lift/duration)+'%':undefined;
+      text($('mission'),g.end?'本次演练已结束':phase??heading);
+      text($('next'),air?(air.drop?'北街诊所 · 昨日 17:26 有人举灯':`已登机 ${air.passengerCount} 人 · ${air.lift?'飞离后核算':active.length?'T 登机 / Tab 指挥':'西侧踏板按 E'}`):`街角已交接 ${g.convoy.count} 人 · ${active.length?'Tab 指挥 / T 去街角':met?'Esc 核对名单':'靠近当事人按 E'}`);
+      root.classList.toggle('in-flight',!!phase);
       if(rear)tag(tagList.length-1,rear.at,`${rear.name} · ${Math.ceil(distance(g.at,rear.at))} m`,'warn',1.92,!g.visible(rear.at),true);
       else tagList[tagList.length-1].hidden=true;
       team.forEach((p,i)=>tag(g.enemies.length+1+i,p.at,`${p.name} · ${!p.hp?'倒下':p.joined?p.id==='shen'?'医护':'居民':'待接应'}`,'friend',2.03,p.seen && !p.arrived && g.visible(p.at)));
@@ -101,22 +114,52 @@ export async function exercise(mode:Approach,exit:()=>void,crew=false) {
     g.enemies.forEach((e,i)=>tag(i,e.at,e.alert.intent==='chase'?`${reaction[e.alert.level]} · 追击`:
       e.alert.intent==='investigate'?'循声调查':e.alert.intent==='search'?'搜索':reaction[e.alert.level],
       e.alert.level>=2?'warn':'quiet',e.alert.level===0?1.48:2.02,e.hp>0 && g.visible(e.at)));
-    const focus=g.carrying?relay:g.seen?g.patient:g.at.z<0?thresholds.rear:thresholds.front;
-    const label=g.carrying?'街角接力':g.seen?'张伯':focus===thresholds.rear?'后门':'正门';
+    const toHeli=g.air && (g.carrying || !!g.convoy.patientAt || distance(g.at,apronPoints.step)<5);
+    const focus=toHeli?apronPoints.step:g.carrying?relay:g.seen?g.patient:g.at.z<0?thresholds.rear:thresholds.front;
+    const label=toHeli?'西侧舱门':g.carrying?'街角接力':g.seen?'张伯':focus===thresholds.rear?'后门':'正门';
     tag(g.enemies.length,focus,`${label}  ${Math.ceil(distance(focus,g.at))} m`,'waypoint',.5,
-      !g.convoy.patientAt && (g.carrying || (g.seen ? !g.canLift : !g.nearDoor && light!=='inside')),true);
+      toHeli?!g.atHatch:!g.convoy.patientAt && (g.carrying || (g.seen ? !g.canLift : !g.nearDoor && light!=='inside')),true);
   }
   function flush() {
     keys.clear();shot=swing=false;tap={};acc=0;last=undefined;cursor=undefined;
   }
   function pause(value:boolean) {
     orders?.cancel();pending.length=0;paused=value;flush();$('overlay').hidden=!paused;$('hud').inert=paused;
-    $('stop')?.remove();
-    if(!paused) {canvas.focus({preventScroll:true});return;}
-    const ended=g.end;
+    $('stop')?.remove();$('depart')?.remove();
+    if(!paused) {
+      if(g.air?.review)g.step({departure:'cancel'});
+      canvas.focus({preventScroll:true});return;
+    }
+    const ended=g.end,air=g.air,check=air?.review && !lost?g.departureCheck:undefined;
+    text($('resume'),check?'取消 · 继续搜索':'继续行动');
+    if(check) {
+      const {boarded,outside,waiting,unverified,remainingTicks,canFinish}=check;
+      const advice=waiting?'取消后请让出踏板，等队尾登机。':outside?'取消后可指挥步行者登机，伤员需亲自搬运。':unverified?'可取消，返回诊所核实线索。':'';
+      text($('result'),'离场前核对 · 河堤待命机');
+      $('details').innerHTML=`<div class="flight-summary"><b>已登机 ${boarded} 人</b>
+        <span class="${outside?'pending':''}">已接应未登机 ${outside} 人 · 其中排队 ${waiting} 人</span></div>
+        <div class="roster"></div>
+        <div id="c1-deadline" class="${canFinish?'':'late'}">
+          <b>距日落 ${seconds(remainingTicks)} 实秒　/　飞离需 ${seconds(duration)} 实秒</b>
+          <div>${canFinish?`须在 ${sunset} 前飞离，压线不计撤离。`:`来不及在 ${sunset} 前飞离，即使起飞也不计撤离。`}</div>
+        </div>
+        <p>确认后立即关舱，不再接人。${advice}</p>
+        <small>Esc / 空格 取消　·　Tab 切换　·　Enter 选择</small>`;
+      el('.roster').innerText=g.ledger.join('\n');
+      const depart=document.createElement('button');depart.id='c1-depart';
+      depart.textContent=boarded?`确认起飞 · ${boarded} 人`:'确认空载离场';
+      depart.setAttribute('aria-describedby','c1-deadline');
+      el('.field-choices').append(depart);
+      depart.onclick=()=>{
+        if(!g.air?.review || lost || !paused || !depart.isConnected || document.hidden)return;
+        g.step({departure:'confirm'});pause(false);paint();if(g.end)pause(true);
+      };
+      $('resume').hidden=false;$('restart').hidden=$('leave').hidden=true;$('resume').focus();return;
+    }
+    $('leave').hidden=false;
     const title=lost?'图形上下文中断':!ended?'行动暂停':ended==='standDown'?'已收队 · 演练结束':ended==='relay'?(crew && g.convoy.count<3?'交接结束 · 有人倒下':'街角交接完成'):ended==='recall'?'行动失败 · 单人回传':'日落 · 演练截止';
-    text($('result'),title);
-    const outcome=ended==='recall'?'你已倒下。回传仅带回本人，未带走伤员。':ended==='sunset'?'行动窗口已关闭，不推断其他人员的下落。':crew?`街角交接 ${g.convoy.count} 人。尚未登机，不计入撤离人数。`:'张伯已送到街角。尚未登机，不计入撤离人数。';
+    text($('result'),!lost && ended==='departed'?(air?.evacuated?'已飞离 · 诊所撤离记录':'已飞离 · 无居民撤离'):title);
+    const outcome=ended==='recall'?'你已倒下。回传仅带回本人，未带走伤员。':ended==='sunset'?'行动窗口已关闭，不推断其他人员的下落。':air?'仅记录诊所本段，不代表整镇获救；不计军功。':crew?`街角交接 ${g.convoy.count} 人。尚未登机，不计入撤离人数。`:'张伯已送到街角。尚未登机，不计入撤离人数。';
     const r=g.report;
     $('details').innerHTML=lost?'<p>恢复后可手动继续，也可返回行动单。</p>':ended?
       `<p>${outcome}</p><dl><dt>用时 / 背负</dt><dd>${(g.tick/hz).toFixed(1)} / ${(r.stepsCarried/hz).toFixed(1)} 秒</dd><dt>用弹 / 近战</dt><dd>${r.shots} 发 / ${r.swings} 次</dd><dt>生命损失</dt><dd>${r.damage}</dd></dl>`:
@@ -128,7 +171,12 @@ export async function exercise(mode:Approach,exit:()=>void,crew=false) {
         const record=document.createElement('p');record.id='c1-crossing';
         record.innerText=g.convoy.debrief().join('\n');$('details').append(record);
       }
-      if(!ended) {
+      if(air) {
+        const tally=document.createElement('div');tally.className='flight-summary';
+        tally.innerHTML=`<b>已登机 ${air.passengerCount} 人</b><span>已撤离 ${air.evacuated} 人</span>`;
+        $('details').prepend(tally);
+        if(!ended)el('#c1-details p').textContent=air.lift?'已关舱，继续飞离后再核算。':'T 指派步行者去河堤登机，Tab 单独指挥。背伤员到西侧踏板按 E，空手再按 E 核对名单。可折返，确认起飞后不再接人。';
+      } else if(!ended) {
         const help=el('#c1-details p');
         help.textContent='E 接应后原地等候。Z 跟随，X 等候，C 靠拢，V 点地，T 前往街角。Tab 单独指挥；让出门洞，掩护队尾。';
         const stop=document.createElement('button');stop.id='c1-stop';stop.textContent='提前收队…';
@@ -147,20 +195,22 @@ export async function exercise(mode:Approach,exit:()=>void,crew=false) {
       acc+=Math.max(0,Math.min(250,now-(last??now)))*hz/1000;last=now;
       const aim=cursor?view.aim(cursor.x,cursor.y):undefined;
       const down=(key:string)=>Number(keys.has(key));
-      while(acc>=1-1e-8 && !g.end) {
+      while(acc>=1-1e-8 && !g.end && !g.air?.review) {
+        const falling=!!g.air?.drop;
         g.step({...tap,aim,orders:pending.splice(0),dx:down('KeyD')-down('KeyA'),dz:down('KeyS')-down('KeyW'),
           sprint:!!(down('ShiftLeft')||down('ShiftRight')),shoot:shot||tap.shoot,melee:swing||tap.melee});
         tap={};acc--;
+        if(falling && !g.air?.drop){flush();last=now;break;}
       }
-      paint();if(g.end) pause(true);
+      paint();if(g.end || g.air?.review) pause(true);
     }
     frame=requestAnimationFrame(loop);
   }
   canvas.tabIndex=-1;
   canvas.addEventListener('contextmenu',e=>e.preventDefault(),options);
-  canvas.addEventListener('pointermove',e=>{if(!paused && !orders?.active)cursor={x:e.clientX,y:e.clientY};},options);
+  canvas.addEventListener('pointermove',e=>{if(!paused && !orders?.active && (!g.air || g.air.ready))cursor={x:e.clientX,y:e.clientY};},options);
   canvas.addEventListener('pointerdown',e=>{
-    if(paused)return;
+    if(paused || (g.air && !g.air.ready))return;
     if(orders?.active){e.preventDefault();orders.click(e.clientX,e.clientY,e.button);return;}
     cursor={x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);
     if(e.button===0)shot=tap.shoot=true;if(e.button===2)swing=tap.melee=true;
@@ -169,7 +219,26 @@ export async function exercise(mode:Approach,exit:()=>void,crew=false) {
   canvas.addEventListener('pointercancel',flush,options);
   canvas.addEventListener('wheel',e=>{e.preventDefault();if(!paused){view.zoom(e.deltaY);if(orders?.active)paint();}},{...options,passive:false});
   window.addEventListener('keydown',e=>{
-    if(!paused && orders && !e.ctrlKey && !e.metaKey) {
+    // A held Enter must never activate a button that appeared after the original keydown.
+    const enter=e.code==='Enter' || e.code==='NumpadEnter';
+    if(enter && e.repeat){e.preventDefault();return;}
+    if(paused && g.air?.review && !lost && (enter || e.code==='Tab')) {
+      if(e.ctrlKey || e.metaKey || e.altKey || e.isComposing){if(enter)e.preventDefault();return;}
+      e.preventDefault();
+      if(e.repeat || document.hidden)return;
+      const resume=$('resume'),depart=$('depart'),focused=document.activeElement;
+      if(enter) {
+        if(focused===depart)depart.click();else if(focused===resume)resume.click();
+      } else (focused===resume?depart:resume).focus();
+      return;
+    }
+    if(!paused && g.air && !g.air.ready) {
+      if(e.code==='Space' && g.air.drop) {
+        e.preventDefault();if(!e.repeat)tap.skipDrop=true;return;
+      }
+      if(e.code!=='Escape' && e.code!=='Space'){if(e.code==='Tab')e.preventDefault();return;}
+    }
+    if(!paused && orders && (!g.air || g.air.ready) && !e.ctrlKey && !e.metaKey) {
       if(!e.repeat && orders.key(e.code)){e.preventDefault();return;}
       if(orders.active || (e.repeat && e.code==='Tab')) {e.preventDefault();return;}
     }
@@ -181,8 +250,12 @@ export async function exercise(mode:Approach,exit:()=>void,crew=false) {
   },options);
   window.addEventListener('keyup',e=>keys.delete(e.code),options);
   window.addEventListener('resize',()=>{view.size(); if(!lost) paint();},options);
-  window.addEventListener('blur',()=>{if(!paused)pause(true);},options);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden && !paused)pause(true);},options);
+  function suspend() {
+    // Keep a pending review frozen but replace its button, discarding any unfinished click and refocusing cancel.
+    if(!paused || (g.air?.review && !lost))pause(true);
+  }
+  window.addEventListener('blur',suspend,options);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();},options);
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault(); lost=true;pause(true);},options);
   canvas.addEventListener('webglcontextrestored',()=>{lost=false;paint();pause(true);},options);
   $('pause').onclick=()=>pause(true);$('resume').onclick=()=>pause(false);

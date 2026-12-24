@@ -85,6 +85,8 @@ async function inspect(stage,site,mode,saves,width,height){
       check(controls.length&&controls.every(el=>el.getAttribute('aria-pressed')===String(value===current)),`out of sync: ${key}=${value}`);
     }
   }
+  const exercises=all('#c1-field,#c1-convoy,#c1-air');
+  check(exercises.length===(stage==='order'&&site==='clinic'?3:0),'exercise entries must match a signed clinic order');
   const place={clinic:'诊所',shop:'汽修店',house:'民居'}[site];
   if(stage==='desk'){
     selection('site',['clinic','shop','house'],site);
@@ -148,6 +150,9 @@ async function review(width,height){
     assert.deepEqual(errors,[],`${size} browser errors: ${errors.join('\n')}`);
     const value=await evaluate(inspect,stage,site,mode,saves,width,height);
     await evaluate(aim,{desk:'#c1-accept',brief:'#c1-confirm',order:'#c1-edit'}[stage]);
+    if(stage==='order'&&site==='clinic'){
+      for(const entry of ['#c1-field','#c1-convoy','#c1-air'])await evaluate(aim,entry);
+    }
     return value;
   };
   async function shot(stage){

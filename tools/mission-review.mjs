@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const bin=process.argv[2]||['C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','/usr/bin/chromium'].find(existsSync);
 assert.ok(bin,'Pass a local Chromium path');
 const html=readFileSync('dist/index.html','utf8');
-assert.equal(html.match(/;base64,Z2xURg/g)?.length,19,'seven yard + six Salt Bay + six clinic review GLBs');
+assert.equal(html.match(/;base64,Z2xURg/g)?.length,20,'seven yard + six Salt Bay + seven clinic and apron review GLBs');
 assert.ok(!/<script[^>]+src=|<link[^>]+stylesheet/.test(html));
 const out=resolve('art/source/checks/mission');mkdirSync(out,{recursive:true});
 function review(veteran,withUI){

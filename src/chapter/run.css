@@ -9,6 +9,19 @@
 #c1-hud[inert] :is(#c1-tags,#c1-aim,.field-context,#c1-orders){visibility:hidden}
 #c1-hud[inert] button{pointer-events:none}
 #c1-fieldview.tactical #c1-scene canvas{cursor:crosshair}
+#c1-fieldview.in-flight :is(#c1-tags,#c1-aim,#c1-orders){visibility:hidden}
+#c1-overlay #c1-depart{color:#ffda92;border-color:#daa852;background:#43351f}
+#c1-overlay #c1-depart:focus-visible,#c1-overlay #c1-depart:hover{background:#ffd181;color:#122328}
+#c1-overlay .flight-summary{display:flex;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;padding:9px 0;color:var(--mint);border-top:1px solid var(--edge)}
+#c1-overlay .flight-summary .pending,#c1-hud #c1-window{color:var(--amber)}
+#c1-hud #c1-window:empty{display:none}
+#c1-overlay #c1-deadline{margin-bottom:12px;padding:9px 12px;color:#e5f2ec;background:#203a3d;border-left:3px solid var(--mint);line-height:1.6}
+#c1-overlay #c1-deadline b,#c1-hud #c1-window{font-variant-numeric:tabular-nums}
+#c1-overlay #c1-deadline.late{background:#492a25;color:#ffdece;border-color:#ff9275}
+#c1-hud #c1-window.late{color:#ffab93;font-weight:bold}
+#c1-overlay #c1-details>small{margin-top:10px}
+#c1-overlay:has(#c1-depart) .field-choices{justify-content:space-between}
+#c1-overlay .field-choices button:focus-visible{outline:2px solid #fff8db;outline-offset:3px}
 #c1-fieldview.tactical :is(.field-context,#c1-aim,#c1-tags){visibility:hidden}
 #c1-fieldview.commanding .field-context{position:relative;bottom:58px;max-width:41vw}
 #c1-fieldview.commanding .field-context>div{font-size:14px;padding:6px 12px}

@@ -78,12 +78,12 @@ function order({order:o}:Extract<Desk,{stage:'order'}>) {
 function footer(state:Desk) {
   const editing=state.stage!=='order' && state.saved;
   const clinic=state.stage==='order' && state.site==='clinic';
-  const hint=state.stage==='order' ? (clinic ? '仅演练诊所到街角，不计军功。'+(state.mode==='drone'?'入场即放飞，G 可召回。':'自行决定是否放飞。') : '此处仅可筹划。局部演练请首查北街诊所。') :
+  const hint=state.stage==='order' ? (clinic ? '诊所局部演练，不计军功。'+(state.mode==='drone'?'取得控制后放飞，G 可召回。':'自行决定是否放飞。') : '此处仅可筹划。局部演练请首查北街诊所。') :
     editing ? `原单：${leads[editing.site].name} · ${approaches[editing.mode]}` :
     state.stage==='intel' ? '登记不代表存活。先核实线索，再组织撤离。' : '试算不代表现场敌情；回传只能带走你。';
   const button=state.stage==='intel'?`<button id="c1-accept" class="c1-primary">${editing?'继续修改':'接收任务'}${arrow}</button>`:
     state.stage==='brief'?`<button id="c1-back" class="c1-secondary">返回选点</button><button id="c1-confirm" class="c1-primary">${editing?'替换行动单':'生成行动单'}${arrow}</button>`:
-    `<button id="c1-edit" class="${clinic?'c1-secondary':'c1-primary'}">修改行动单</button>${clinic?`<button id="c1-field" class="c1-secondary">伤员转移</button><button id="c1-convoy" class="c1-primary">队尾过街${arrow}</button>`:''}`;
+    `<button id="c1-edit" class="${clinic?'c1-secondary':'c1-primary'}">修改行动单</button>${clinic?`<button id="c1-field" class="c1-secondary">伤员转移</button><button id="c1-convoy" class="c1-secondary">队尾过街</button><button id="c1-air" class="c1-primary">空投与撤离${arrow}</button>`:''}`;
   return `<footer class="c1-foot"><p>${hint}</p><div>${editing?'<button class="c1-revert" id="c1-revert">放弃修改</button>':''}${button}</div></footer>`;
 }
 
@@ -119,11 +119,11 @@ export function openDesk() {
       if(selected && state.stage==='brief') { seconds=selected; draw(`[data-seconds="${seconds}"]`); }
     } else {
       switch(button.id) {
-        case 'c1-field': case 'c1-convoy':
+        case 'c1-field': case 'c1-convoy': case 'c1-air':
           if(!root.hidden && state.stage==='order' && state.order.site==='clinic') {
             root.hidden=true;
             const field=button.id;
-            void exercise(state.order.mode,()=>{root.hidden=false;draw('#'+field);},field==='c1-convoy');
+            void exercise(state.order.mode,()=>{root.hidden=false;draw('#'+field);},field==='c1-air'?'air':field==='c1-convoy');
           }
           break;
         case 'c1-accept': apply({type:'accept'});break;
