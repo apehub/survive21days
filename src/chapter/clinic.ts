@@ -62,6 +62,16 @@ function clear(a: Point, b: Point, doors: Doors, r: number) {
   return !fixed.some(box => hits(a, b, box, r));
 }
 
+// Direct controls and path followers must test the same swept footprint as the route planner.
+export function clinicPass(a: Point, b: Point, doors: Doors, radius = 0.35) {
+  return radius >= 0 && clear(a, b, doors, radius);
+}
+
+export const thresholds = {
+  front: {x: (front[0] + front[2]) / 2, z: (front[1] + front[3]) / 2},
+  rear: {x: (rear[0] + rear[2]) / 2, z: (rear[1] + rear[3]) / 2},
+} satisfies Record<keyof Doors, Point>;
+
 // 目视与直射共用零半径射线；看得见不代表身体能直穿。
 export function clinicSight(a: Point, b: Point, doors: Doors): boolean {
   return clear(a, b, doors, 0);
