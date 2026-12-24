@@ -16,6 +16,17 @@
 
 离线验证：`npm test`、`npm run build` 后运行 `node tools/chapter-review.mjs`，读取 `dist/index.html?chapter=1`，断网回放两种尺寸的筹划、简报和行动单，审查截图在 `art/source/checks/chapter/`。再运行 `node tools/field-review.mjs` 核对同一生产包的诊所输入、背负、暂停和旧档隔离；设置环境变量 `FIELD_RELAY=1` 可再走完街角交接并返回原行动单。另用 `FIELD_CONVOY=1` 运行同一脚本，复现三人分批、战术点选、失焦与旧档隔离。单独设置 `FIELD_AIR=1` 则走空投、登机核对和飞离战报；每次只设一个模式，按顺序执行。画面在 `art/source/checks/field/`。场景和感知的规则测试另见 `tests/chapter-*.test.ts`。
 
+**空运专项回放**：先构建，再单独设置下列一个环境变量运行 `node tools/field-review.mjs`。例如 Git Bash 用 `FIELD_ROUTE=1 node tools/field-review.mjs`；PowerShell 用 `$env:FIELD_ROUTE='1'; node tools/field-review.mjs; Remove-Item Env:FIELD_ROUTE`。共用浏览器配置，不要并发跑。只核对实际输入和客户端显示，不写游戏状态。
+
+| 模式 | 核查内容 |
+|---|---|
+| `FIELD_RETURN=1` | 首次核对时漏接俞平：带两人离开，或取消后回到前厅当面接应，再带三人走。 |
+| `FIELD_LIGHTS=1` | 两组同为两人撤离的错配名单，都不能收到侦察员回执；正确名单另见 `FIELD_RETURN`、`FIELD_AIR`。 |
+| `FIELD_WARNING=1` | 区分战士受击与沈岚短暂避险，暂停可回顾，回传时已登机不算获救，重试清除记录。 |
+| `FIELD_ROUTE=1` | 同一诊所正门、相同人员、零枪零放飞：比较直走和提前横移时的现场标签、伤情与实际飞离名单。 |
+
+**策略复跑**：分别运行 `node --import tsx tools/airlift-trials.ts`、`node --import tsx tools/escort-warning-trials.ts`、`node --import tsx tools/escort-route-trials.ts`。这些是指定输入的对照，不是随机通关率或真人评测。结论、失败路线和控制条件见[产品评审第 09～12 节](docs/product-review.md)。
+
 ## 旧七站基线与回归操作
 
 2026-12-23 用户确认盐湾林场三维样板的基本操作与美术：以本地 Blender 的黄帽检修工、青顶卸货棚、冷暖昼夜及斜俯视为基准，进入完整首图开发。首图以营救居民为目标，WASD 直控、鼠标瞄准，保留人员指挥。主角阵亡单人回传且任务失败；无待撤人员即收队、离场后清理；最迟 21 天移交剩余搜救工作。旧的守核心设定及下文其他候选方案不覆盖新决定。
