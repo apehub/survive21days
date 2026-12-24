@@ -40,9 +40,13 @@ export class Airlift {
   }
   // Reissuing a valid order can recall somebody who is still outside the cabin.
   release(ids:readonly ResidentId[]) {this.queue=this.queue.filter(id=>!ids.includes(id));}
-  lineUp(people:Resident[],hero:Point) {
+  pruneQueue(people:readonly Resident[]) {
     const active=people.filter(r=>r.hp>0 && r.joined && !r.arrived);
     this.queue=this.queue.filter(id=>active.some(p=>p.id===id));
+    return active;
+  }
+  lineUp(people:Resident[],hero:Point) {
+    const active=this.pruneQueue(people);
     for(const p of active) {
       if(this.queue.includes(p.id) || distance(p.at,pad.rally)>1.34)continue;
       const requested=p.order==='move' && p.to && distance(p.to,pad.rally)<1.1;

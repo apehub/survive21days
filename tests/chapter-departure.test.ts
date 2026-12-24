@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {ClinicRun} from '../src/chapter/field';
-import {duration} from '../src/chapter/airlift';
+import {duration,onStep} from '../src/chapter/airlift';
 import {dayLimit} from '../src/chapter/mission';
 import {walker} from '../src/chapter/pursuit';
 
@@ -52,13 +52,44 @@ test('仅目击不算接应，张伯放下后仍在外，全部目击即不再�
   g.step(interact);assert.equal(g.departureCheck!.outside,2);
 });
 
-test('排队者仍属在外；改令退出、同一步倒下时，计数和名单标记同步更新',()=>{
-  const g=queue();checkQueue(g,2,['俞平','沈岚']);
-  g.step({orders:[{kind:'hold',ids:['shen']}]});checkQueue(g,2,['俞平']);
-  g.convoy.people[0].hp=1;
-  g.enemies=[walker({x:4.1,z:19.5})];g.enemies[0].alert.arousal=90;
-  g.step(interact);assert.ok(g.air!.review);
-  assert.match(g.ledger.join(),/俞平 · 倒下/);checkQueue(g,1,[]);
+for(const pair of [false,true])test(`${pair?'双人排队':'队尾改令'}：核对当步队首倒下，暂停与取消均不残留也不抢登`,()=>{
+  const g=queue(true),air=g.air!,[yu,shen]=g.convoy.people;
+  checkQueue(g,2,['俞平','沈岚']);
+  if(!pair) {
+    g.step({orders:[{kind:'hold',ids:['shen']}]});checkQueue(g,2,['俞平']);
+  }
+  const tickets=air.boarded.slice(),tick=tickets[0].tick+9;
+  // Both can reach the step, and the nine-tick boarding interval expires on review.
+  g.tick=tick-1;g.at={x:5.04,z:19.61};
+  if(pair)shen.at={x:5.04,z:20.39};
+  yu.hp=1;g.enemies=[walker({x:4.1,z:19.5})];g.enemies[0].alert.arousal=90;
+  g.step(interact);assert.ok(air.review);
+  if(pair)assert.ok(onStep(shen.at,g.doors));
+  function verify() {
+    assert.equal(g.tick,tick);assert.deepEqual(air.boarded,tickets);
+    assert.equal(air.waiting,Number(pair));assert.equal(air.leader,pair?'shen':undefined);
+    assert.equal(air.queued('yu'),false);assert.equal(air.queued('shen'),pair);
+    assert.match(g.ledger.join(),/俞平 · 倒下.*张伯 · 已登机，待确认/);
+    checkQueue(g,1,pair?['沈岚']:[]);
+  }
+  verify();g.step();verify();g.step({departure:'cancel'});verify();
+  assert.ok(!air.review);g.enemies=[];g.step();
+  assert.deepEqual(air.boarded,pair?[...tickets,{id:'shen',tick:tick+1}]:tickets);
+});
+
+test('截止当步队首倒下照常退队，主角阵亡仍优先于日落，不多发票',()=>{
+  for(const lethal of [false,true]) {
+    const g=queue(true),air=g.air!,tickets=air.boarded.slice();
+    g.tick=dayLimit-1;g.convoy.people[0].hp=1;
+    g.enemies=[walker({x:4.1,z:19.5})];
+    if(lethal){g.hp=1;g.enemies.push(walker({x:4.98,z:19.4}));}
+    for(const e of g.enemies)e.alert.arousal=90;
+    g.step(interact);
+    assert.equal(g.end,lethal?'recall':'sunset');assert.ok(!air.review);
+    assert.equal(air.waiting,1);assert.equal(air.leader,'shen');assert.ok(!air.queued('yu'));
+    assert.deepEqual(air.boarded,tickets);assert.equal(air.evacuated,0);
+    assert.match(g.ledger.join(),/俞平 · 倒下/);checkQueue(g,1,['沈岚']);
+  }
 });
 
 test('取消保留队列，让路后按票登机',()=>{

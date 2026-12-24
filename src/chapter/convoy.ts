@@ -69,6 +69,8 @@ export class Convoy {
         info=p.name+(this.air?'已登机 · 直升机仍在待命':'已到街角');
       }
     }
+    // A fallen leader loses their place only after this step's boarding checks.
+    if(interrupted)this.air?.pruneQueue(this.people);
     const shen=this.people.find(p=>p.id==='shen')!,yu=this.people.find(p=>p.id==='yu')!;
     const result=this.aid.step(shen,yu,g,g.doors,interrupted);
     if(this.aid.target) shen.status=`照护${this.aid.target==='yu'?'俞平':'战士'} · 剩 ${this.aid.packs} 包`;

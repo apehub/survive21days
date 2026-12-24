@@ -243,8 +243,12 @@ export class ClinicRun {
       this.hurt=9; this.tell(`遭到攻击 · 生命 −${damage}`,4,30);
       if(!this.hp)break;
     }
-    if(this.hp===0) {this.end='recall';this.carrying=false;return;}
-    if(this.tick>=dayLimit) {this.end='sunset';return;}
+    if(this.hp===0 || this.tick>=dayLimit) {
+      air?.pruneQueue(group.people);
+      this.end=this.hp===0?'recall':'sunset';
+      if(this.end==='recall')this.carrying=false;
+      return;
+    }
     if(air && input.departure==='confirm') {
       // Confirmation freezes the manifest that was just reviewed. Nobody can slip in this step.
       air.takeOff(group.people);this.moving=false;this.notice=undefined;return;
