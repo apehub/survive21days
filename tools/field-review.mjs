@@ -597,7 +597,7 @@ async function warningFlight(hud,shot){
 
 // Observe the actual HUD, not the simulation's line-of-sight test. The passive HUD ignores pointer events,
 // so test visible labels against the painted panels by geometry.
-function routeView(porch=false){
+function routeView(porch=false,aid=false){
   const shown=el=>el.checkVisibility({opacityProperty:true,visibilityProperty:true});
   const panels=[...document.querySelectorAll('#c1-hud :is(.field-job,.field-clock,#c1-pause,#c1-uav,#c1-porch,#c1-clue,.order-roster,.order-bar,#c1-health,#c1-action,#c1-notice,#c1-gun)')].filter(shown);
   const tags=[...document.querySelectorAll('#c1-tags span')].filter(shown);
@@ -612,6 +612,10 @@ function routeView(porch=false){
       clipped:!r.width||!r.height||r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight||
         el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1,overlaps};
   };
+  if(aid)return tags.map(el=>{
+    const {left,top,right,bottom}=el.getBoundingClientRect();
+    return {...describe(el),bounds:[left,top,right,bottom]};
+  });
   const enemies=tags.filter(el=>el.matches('.quiet,.warn')).map(describe);
   if(porch){
     const tools=['pause','uav','porch','clue'].map(id=>{
@@ -727,6 +731,15 @@ async function routeFlight(hud,shot){
   await key('Escape');await click('#c1-leave');
 }
 
+// Positive presence checks prevent a hidden name or waypoint from passing as a resolved overlap.
+async function aidTags(width,height,tick,phase){
+  const tags=await evaluate(routeView,false,true);
+  const required=tick===553?['沈岚·医护','张伯2m']:['俞平·倒下','沈岚·医护','张伯3m','狂躁·追击'];
+  const label=`${width}x${height} tick ${tick} ${phase}: ${JSON.stringify(tags)}`;
+  for(const text of required)assert.equal(tags.filter(t=>t.text===text).length,1,`expected one ${text}: ${label}`);
+  for(const tag of tags)assert.ok(!tag.clipped&&!tag.overlaps.length,`obscured ${tag.text}: ${label}`);
+}
+
 // Check the live row independently of the completed treatments in the pause/result panel.
 async function aidLine(expected='',state,planning=false){
   const line=await evaluate(()=>{
@@ -822,7 +835,9 @@ async function aidFlight(width,height,hud,shot,stress=false){
     await hud({action:/^靠近伤员·E背起$/}); // 553: 1.151 m from Zhang, beyond the 1.12 m lift radius.
     assert.equal(await notice(),testimony,'live contact at tick 553');
     if(!stay)await shot('aid-44');
+    if(!stress)await aidTags(width,height,553,'before pause');
     await pause([]);await health(80);await aidLine(progress(97,2),/原地等候/);
+    if(!stress)await aidTags(width,height,553,'after resume');
     await key('KeyD',1);await health(80);await aidLine(idle(2),/原地等候/);
     const interrupted=await hud({time:/^06:18$/,action:/^E背起张伯·切换手枪$/});
     if(!stay){fork=interrupted;await shot('aid-interrupted');}
@@ -935,7 +950,9 @@ async function aidStress(width,height,hud,shot,{empty,hit,log,health,pause}){
   await advance(4);await key('KeyA',39);await shen(60);await hud({notice:/^沈岚·遇袭−20$/});
   await key('KeyA',7);await key('KeyS',26);await health(120);await yu(0,'倒下');await shen(40);
   await hud({time:/^06:39$/,mission:/沈岚·需要掩护/});await aidLine('余0包',/^内间·退路受阻$/);
-  await shot('aid-no-kits');await pause(log,'aid-five-pause',history); // 1199: first hit ≠ cumulative injury.
+  await shot('aid-no-kits');await aidTags(width,height,1199,'before pause');
+  await pause(log,'aid-five-pause',history); // 1199: first hit ≠ cumulative injury.
+  await aidTags(width,height,1199,'after resume');
   // Both targets now approach the same stationary operator at (0,-1.3), but at different times.
   await target();await aimedBurst(width,height,2.6,-.06);await fired(true,14);
   await advance(120);await target();await aimedBurst(width,height,0,-1.5);await fired(true,11);

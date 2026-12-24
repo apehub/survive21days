@@ -87,6 +87,7 @@
 #c1-action,#c1-notice{padding:9px 17px;letter-spacing:.025em}
 #c1-hud #c1-notice{color:var(--amber);font-weight:600}
 #c1-tags span{position:absolute;transform:translate(-50%,-100%);font-size:12px;padding:2px 8px;line-height:1.55;background:#142829dd;white-space:nowrap;border-radius:2px}
+#c1-tags i{position:absolute;pointer-events:none;transform-origin:left center;height:1px;background:#f7f7e9ad;box-shadow:0 1px 2px #06121599}
 #c1-tags .waypoint{color:var(--amber);border-bottom:2px solid currentColor;font-size:14px}
 #c1-tags .quiet{color:#d7e7dc}
 #c1-tags .warn{background:#672f20e8;color:#fff1dc}

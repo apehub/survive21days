@@ -7,6 +7,7 @@ import {daylight,dayLimit,operation,type Approach} from './mission';
 import {reaction} from './rehearsal';
 import {distance} from './pursuit';
 import {orderPanel} from './orders';
+import {fitTag,tagLead,type Rect} from './tag-layout';
 import type {Directive} from './escort';
 
 const controls=`<dl><dt>WASD　/　Shift</dt><dd>移动 / 冲刺</dd><dt>E　/　F</dt><dd>门与接应 / 放下伤员</dd>
@@ -67,17 +68,59 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
     visible:p=>g.visible(p),relay:g.objective,air:!!g.air,valid:d=>g.convoy.preview(d,g),
     aid:()=>g.air?.ready && !g.end?g.convoy.aid:undefined,
   }):undefined;
-  const tagList=Array.from({length:g.enemies.length+2+g.convoy.people.length},()=>{
-    const span=document.createElement('span'); $('tags').append(span);return span;
+  type Tag={item:HTMLElement;line?:HTMLElement;anchor?:{x:number;y:number;kind:string;label:string};box?:ReturnType<typeof fitTag>};
+  const tags=$('tags'),enemyCount=g.enemies.length;
+  const tagList=Array.from({length:enemyCount+2+g.convoy.people.length},(_,i):Tag=>{
+    const item=document.createElement('span');tags.append(item);
+    const line=g.air && i>=enemyCount?document.createElement('i'):undefined;
+    if(line){line.hidden=true;tags.prepend(line);}
+    return {item,line};
   });
+  // Preserve enemy projections. Place residents and the rear warning before the waypoint.
+  const fixed=[...$('hud').querySelectorAll('.field-job,.field-clock,.field-tools>*,.order-roster,.order-bar,#c1-health,.field-context>*,#c1-gun'),
+    ...tagList.slice(0,enemyCount).map(t=>t.item)];
+  const movable=[...tagList.slice(enemyCount+1),tagList[enemyCount]];
   function tag(i:number,p:Point,label:string,kind:string,height:number,visible:boolean,guide=false) {
-    const item=tagList[i];item.hidden=!visible;if(!visible)return;
+    tagList[i].anchor=undefined;
+    if(!visible)return;
     const {x,y}=view.project(p,height);
     const a=Math.max(72,Math.min(innerWidth-72,x)),b=Math.max(118,Math.min(innerHeight-125,y));
-    if(!guide && (a!==x||b!==y)) {item.hidden=true;return;}
-    item.style.left=a+'px';item.style.top=b+'px';item.className=kind;
+    if(!guide && (a!==x||b!==y))return;
     const arrow=Math.abs(a-x)>3?(x<a?'← ':'→ '):Math.abs(b-y)>3?(y<b?'↑ ':'↓ '):'';
-    text(item,arrow+label);
+    tagList[i].anchor={x:a,y:b,kind,label:arrow+label};
+  }
+  function placeTags() {
+    const arrange=g.air?.ready && !g.end && !paused && !orders?.active;
+    for(const slot of tagList) {
+      const {item,line,anchor}=slot,hidden=!anchor;
+      if(item.hidden!==hidden)item.hidden=hidden;
+      if(hidden || !arrange) {
+        slot.box=undefined;
+        if(line && !line.hidden)line.hidden=true;
+      }
+      if(hidden)continue;
+      if(item.className!==anchor.kind)item.className=anchor.kind;
+      text(item,anchor.label);
+      if(!line || !arrange){item.style.left=anchor.x+'px';item.style.top=anchor.y+'px';}
+    }
+    if(!arrange || !movable.some(t=>t.anchor))return;
+    // One batch of geometry reads after all text changes; no layout reads during placement.
+    const screen={width:innerWidth,height:innerHeight};
+    const blocked:Rect[]=fixed.map(el=>el.getBoundingClientRect()).filter(r=>r.width && r.height);
+    const sizes=movable.map(t=>t.anchor && t.item.getBoundingClientRect());
+    movable.forEach((slot,i)=>{
+      const {item,line,anchor}=slot,size=sizes[i];
+      if(!anchor || !size || !line)return;
+      const box=fitTag({x:anchor.x,y:anchor.y,width:size.width,height:size.height},screen,blocked,slot.box);
+      blocked.push(box);slot.box=box;
+      item.style.left=anchor.x+box.dx+'px';item.style.top=box.bottom+'px';
+      const lead=tagLead(anchor,box),hideLine=!lead;
+      if(line.hidden!==hideLine)line.hidden=hideLine;
+      if(lead) {
+        line.style.left=lead.x+'px';line.style.top=lead.y+'px';line.style.width=lead.length+'px';
+        line.style.transform=`rotate(${lead.angle}rad)`;
+      }
+    });
   }
   function paint() {
     view.draw(g);
@@ -124,7 +167,7 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
       text($('next'),air?(air.drop?'北街诊所 · 昨日 17:26 有人举灯':`已登机 ${air.passengerCount} 人 · ${air.lift?'飞离后核算':hint}`):`街角已交接 ${g.convoy.count} 人 · ${active.length?'Tab 指挥 / T 去街角':met?'Esc 核对名单':'靠近当事人按 E'}`);
       root.classList.toggle('in-flight',!!phase);
       if(rear)tag(tagList.length-1,rear.at,`${rear.name} · ${Math.ceil(distance(g.at,rear.at))} m`,'warn',1.92,!g.visible(rear.at),true);
-      else tagList[tagList.length-1].hidden=true;
+      else tagList[tagList.length-1].anchor=undefined;
       team.forEach((p,i)=>tag(g.enemies.length+1+i,p.at,`${p.name} · ${!p.hp?'倒下':p.joined?p.id==='shen'?'医护':'居民':'待接应'}`,'friend',2.03,p.seen && !p.arrived && g.visible(p.at)));
     }
     const porchHover=air && hover && d.target==='porch';
@@ -160,6 +203,7 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
     const label=toHeli?'西侧舱门':g.carrying?'街角接力':toPatient?'张伯':focus===thresholds.rear?'后门':'正门';
     tag(g.enemies.length,focus,`${label}  ${Math.ceil(distance(focus,g.at))} m`,'waypoint',.5,
       toHeli?!g.atHatch:g.carrying || (toPatient?!g.canLift:(revisit || !g.convoy.patientAt) && !g.nearDoor && light!=='inside'),true);
+    placeTags();
   }
   function flush() {
     keys.clear();shot=swing=false;tap={};acc=0;last=undefined;cursor=undefined;
