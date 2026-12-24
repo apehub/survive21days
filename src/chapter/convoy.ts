@@ -14,6 +14,7 @@ export function residentPlace({at}:Resident) {
 type Operator={at:Point;hp:number;moving:boolean;doors:Doors;tick:number;enemies:Walker[]};
 type Sound={at:Point;power:number;radius:number};
 function events() {return {joined:0,steps:0,exit:0,wounded:0,lost:0,arrived:0};}
+const lampWitness='沈岚：“昨晚我举了两盏灯，怕你们只来接一个。”';
 
 export class Convoy {
   readonly people:Resident[];
@@ -33,7 +34,13 @@ export class Convoy {
   }
   contact(p:Resident,tick:number) {
     p.joined=true;this.log[p.id].joined=tick;
-    return p.id==='yu'?'俞平：“我在门边等你。里面还有人。”':'沈岚：“昨晚我举了两盏灯，怕你们只来接一个。”';
+    return p.id==='yu'?'俞平：“我在门边等你。里面还有人。”':lampWitness;
+  }
+  get lampRecord():Readonly<{witness:string;reply:string}> {
+    const witness=this.air && this.log.shen.joined?lampWitness:'';
+    const tickets=this.air?.clear?this.air.boarded:[];
+    const both=tickets.some(t=>t.id==='shen') && tickets.some(t=>t.id==='zhang');
+    return Object.freeze({witness,reply:witness && both?'邻组侦察员：“收到。昨天只看清了第一盏。”':''});
   }
   preview(d:Directive,g:Operator) {return orderError(this.people,d,g.at,g.doors);}
   advance(g:Operator,orders:readonly Directive[],sounds:Sound[]) {

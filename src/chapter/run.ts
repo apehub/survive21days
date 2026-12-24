@@ -156,6 +156,7 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
     $('stop')?.remove();$('depart')?.remove();
     if(!paused) {
       if(g.air?.review)g.step({departure:'cancel'});
+      $('details').replaceChildren();
       canvas.focus({preventScroll:true});return;
     }
     const ended=g.end,air=g.air,check=air?.review && !lost?g.departureCheck:undefined;
@@ -204,6 +205,16 @@ export async function exercise(mode:Approach,exit:()=>void,crew:boolean|'air'=fa
         tally.innerHTML=`<b>已登机 ${air.passengerCount} 人</b><span>已撤离 ${air.evacuated} 人</span>`;
         $('details').prepend(tally);
         if(!ended)el('#c1-details p').textContent=air.lift?'已关舱，继续飞离后再核算。':'靠近按 E 接应，T 指挥已接应的步行者登机，Tab 单独指挥。背伤员到西侧踏板按 E，空手按 E 核对名单。确认起飞后不再接人。';
+        const {witness,reply}=g.convoy.lampRecord;
+        if(witness) {
+          const log=document.createElement('div');log.className='flight-log';
+          for(const [id,label,line] of [['testimony','现场原话',witness],['receipt','飞离回执',reply]]) {
+            if(!line)continue;
+            const entry=document.createElement('p'),source=document.createElement('b');
+            entry.id='c1-'+id;source.textContent=label;entry.append(source,line);log.append(entry);
+          }
+          list.after(log);
+        }
       } else if(!ended) {
         const help=el('#c1-details p');
         help.textContent='E 接应后原地等候。Z 跟随，X 等候，C 靠拢，V 点地，T 前往街角。Tab 单独指挥；让出门洞，掩护队尾。';

@@ -2,6 +2,7 @@
 // Exercise dist directly. No server, game imports, state hooks or synthetic DOM events.
 // FIELD_RELAY=1 also follows the exposed route back out to the street handoff.
 // FIELD_RETURN=1 replays both choices after seeing but not contacting the lobby resident.
+// FIELD_LIGHTS=1 flies both two-person manifests that must NOT trigger the scout's reply.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
@@ -255,6 +256,32 @@ const fieldText=id=>evaluate(id=>{
   return el.innerText.replace(/\s/g,'');
 },id);
 
+const testimony='沈岚：“昨晚我举了两盏灯，怕你们只来接一个。”';
+const receipt='邻组侦察员：“收到。昨天只看清了第一盏。”';
+// Check the visible record separately from the roster. Seeing Shen is not hearing her.
+async function lampLog(stage,expected='none'){
+  const controls={pause:['resume','restart','leave'],review:['resume','depart'],result:['restart','leave'],field:[]};
+  for(const id of controls[stage])await evaluate(point,'#c1-'+id,.5,.5);
+  const witness=expected!=='none',reply=expected==='receipt';
+  const body=await evaluate(entries=>{
+    for(const [id,line] of entries){
+      const selector='#c1-'+id,nodes=document.querySelectorAll(selector);
+      if(nodes.length!==Number(!!line))throw Error(`${selector}: expected ${line||'no entry'}, found ${nodes.length}`);
+      if(!line)continue;
+      const el=nodes[0],r=el.getBoundingClientRect();
+      if(!el.closest('#c1-details')||!el.checkVisibility({opacityProperty:true,visibilityProperty:true})||
+        r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight||
+        !el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))throw Error('Clipped or hidden '+selector);
+      if(el.innerText.replace(/\s/g,'')!==line)throw Error(`Unexpected ${selector}: ${el.innerText}`);
+    }
+    return document.body.innerText.replace(/\s/g,'');
+  },[['testimony',witness?'现场原话'+testimony:''],['receipt',reply?'飞离回执'+receipt:'']]);
+  if(witness)assert.ok(body.includes(testimony),stage+' missing visible testimony');
+  else assert.doesNotMatch(body,/现场原话|两盏灯|怕你们只来接一个/);
+  if(reply)assert.ok(body.includes(receipt),stage+' missing visible reply');
+  else assert.doesNotMatch(body,/飞离回执|昨天只看清了第一盏/);
+}
+
 // Walk from the drop to the hatch without ever reaching the clinic.
 async function emptyFlight(hud,shot,text){
   const focus=async id=>assert.equal(await evaluate(()=>document.activeElement.id),'c1-'+id,'departure focus');
@@ -268,7 +295,7 @@ async function emptyFlight(hud,shot,text){
 
   // Hold Enter before opening the review. Its native repeat must not activate a newly focused button.
   await keyEvent('Enter','keyDown');await keyEvent('KeyE','rawKeyDown');await advance(1);
-  const first=await hud(review);await focus('resume');await anonymous();
+  const first=await hud(review);await focus('resume');await anonymous();await lampLog('review');
   assert.match(await text('depart'),/空载/);assert.match(await text('details'),/已登机0人.*已接应未登机0人/);
   assert.match(await text('deadline'),/距日落.*实秒.*飞离需3实秒/);await shot('air-empty-review');
   await key('Tab');await focus('depart');await keyEvent('Enter','keyDown',true);await keyEvent('Enter','keyUp');
@@ -280,7 +307,7 @@ async function emptyFlight(hud,shot,text){
   const aim=await evaluate(point,'#c1-scene canvas',.42,.44);
   await mouse('mousePressed',aim);await mouse('mouseReleased',aim);
   await keyEvent('KeyA','rawKeyDown');await keyEvent('KeyE','rawKeyDown');await switchTabs();
-  await hud({result:/行动暂停/,gun:atStep.gun});await key('Escape');await advance(0);await advance(12);
+  await hud({result:/行动暂停/,gun:atStep.gun});await lampLog('pause');await key('Escape');await advance(0);await advance(12);
   await keyEvent('KeyA','keyUp');await keyEvent('KeyE','keyUp');await hud(atStep);
 
   // Losing focus inside the modal keeps the manifest frozen but disarms the departure button.
@@ -290,14 +317,15 @@ async function emptyFlight(hud,shot,text){
   await key('KeyE',1);await hud(review);await anonymous();await key('Tab');await focus('depart');
   await keyEvent('Enter','keyDown');await keyEvent('Enter','keyUp');await advance(0);
   // Confirmation is flight tick 1. The last airborne tick is not yet a report, even with nobody aboard.
-  await advance(88);await hud({mission:/离场.*98%/,gun:atStep.gun});
-  await advance(1);await hud({result:/已飞离.*无居民撤离/});await anonymous();
+  await advance(88);await hud({mission:/离场.*98%/,gun:atStep.gun});await lampLog('field');
+  await advance(1);await hud({result:/已飞离.*无居民撤离/});await anonymous();await lampLog('result');
   assert.match(await text('details'),/已登机0人.*已撤离0人.*用弹.*0发.*0次/);await shot('air-empty-result');
 }
 
-// Same approach in both air modes. Missing the first E replaces exactly one tick, not the route.
-async function clinicToHatch(width,height,hud,{shot,skipYu=false}){
-  await key('Space',1);
+// Each omitted contact replaces exactly one E tick. Only leaving the patient changes walking speed.
+async function clinicToHatch(width,height,hud,{shot,skip}){
+  const skipYu=skip==='yu',skipShen=skip==='shen',skipZhang=skip==='zhang';
+  await lampLog('field');await key('Space',1);
   await hud({time:/06:00/,mission:/求救信号/,gun:/步枪24/});
   assert.doesNotMatch(await evaluate(()=>document.body.innerText),/俞平|沈岚|张伯/);
   await key('KeyD',80);await key('KeyW',85);
@@ -313,16 +341,34 @@ async function clinicToHatch(width,height,hud,{shot,skipYu=false}){
   await hud({action:/接应俞平/});
   if(skipYu)await advance(1);else await key('KeyE',1);
   await key('KeyW',41);await key('KeyD',35);
-  await hud({action:/接应沈岚/});await key('KeyE',1);await key('KeyD',11);await key('KeyE',1);
-  await hud({health:/背负/,gun:/手枪10/});await key('KeyT');
-  assert.match(await fieldText('preview'),skipYu?/^沈岚.*河堤登机/:/俞平、沈岚.*河堤登机/);
-  if(shot)await shot('air-orders');
+  await hud({action:/接应沈岚/});await lampLog('field');
+  if(skipShen){await advance(1);await lampLog('field');}
+  else {await key('KeyE',1);assert.equal((await hud({})).notice,testimony);}
+  await key('KeyD',11);await hud({action:/背起张伯/});
+  if(skipZhang){await advance(1);await hud({health:/单兵/,gun:/步枪18/});}
+  else {await key('KeyE',1);await hud({health:/背负/,gun:/手枪10/});}
+  await key('KeyT');
+  const team=skipYu?'沈岚':skipShen?'俞平':'俞平、沈岚';
+  assert.equal(await fieldText('preview'),team+'·前往河堤登机');
+  if(!skip)await shot('air-orders');
   await key('Enter');await advance(0);await advance(91);
-  await key('KeyA',69);await key('KeyS',62);await key('KeyD',28);await key('KeyS',258);
-  await hud({health:/120\/120背负/});assert.match(await fieldText('next'),skipYu?/已登机1人/:/已登机2人/);
-  if(shot)await shot('air-approach');
-  await key('KeyD',75);await hud({action:/交给机组/});if(shot)await shot('air-step');
-  await key('KeyE',1);await hud({health:/单兵/,action:/核对登机名单/});await key('KeyE',1);
+  if(skipShen||skipZhang){
+    // The dispatch has displaced the transient notice. Pause must retain only an actual conversation.
+    await lampLog('field');await key('Escape');await hud({result:/行动暂停/});
+    await lampLog('pause',skipShen?'none':'witness');await shot(`lights-no-${skip}-pause`);
+    await click('#c1-resume');await advance(0);await lampLog('field');
+  }
+  if(skipZhang){
+    await key('KeyA',46);await key('KeyS',41);await key('KeyD',19);await key('KeyS',172);
+    await advance(100);await key('KeyD',50);
+  }else{
+    await key('KeyA',69);await key('KeyS',62);await key('KeyD',28);await key('KeyS',258);
+    await hud({health:/120\/120背负/});assert.match(await fieldText('next'),skip?/已登机1人/:/已登机2人/);
+    if(!skip)await shot('air-approach');
+    await key('KeyD',75);await hud({action:/交给机组/});if(!skip)await shot('air-step');
+    await key('KeyE',1);
+  }
+  await hud({health:/单兵/,action:/核对登机名单/});await key('KeyE',1);await lampLog('review');
 }
 
 // FIELD_AIR=1: the same offline client and real controls, including both mouse bursts.
@@ -345,13 +391,15 @@ async function airlift(width,height,hud,shot){
   assert.equal(manifest.match(/已登机，待确认/g)?.length,3);await shot('air-review');
   await click('#c1-resume');await advance(0);await key('KeyA',10);await key('KeyE',1);
   await hud({action:/靠近西侧踏板/});assert.match(await text('next'),/已登机3人/);
-  await key('KeyD',10);await key('KeyE',1);await hud({result:/离场前核对/});
+  await key('KeyD',10);await key('KeyE',1);await hud({result:/离场前核对/});await lampLog('review');
   assert.equal((await text('details')).match(/已登机，待确认/g)?.length,3,'round trip preserves boarded passengers');
   await click('#c1-depart');await advance(0);
   await key('KeyT',44);await hud({mission:/离场.*50%/});await shot('air-lift');
   await key('Escape');await hud({result:/行动暂停/});assert.match(await text('details'),/已登机3人已撤离0人/);
-  await click('#c1-resume');await advance(0);await advance(44);await hud({mission:/离场.*98%/});
-  await advance(1);await hud({result:/已飞离.*诊所撤离记录/});const report=await text('details');
+  await lampLog('pause','witness');
+  await click('#c1-resume');await advance(0);await advance(44);await hud({mission:/离场.*98%/});await lampLog('field');
+  await advance(1);await hud({result:/已飞离.*诊所撤离记录/});await lampLog('result','receipt');
+  const report=await text('details');
   assert.match(report,/已登机3人已撤离3人.*俞平·已撤离.*沈岚·已撤离.*张伯·已撤离/);
   assert.match(report,/6发.*生命损失0.*背负登机/);assert.doesNotMatch(report,/街角|已登机，待确认/);
   await shot('air-result');await click('#c1-leave');
@@ -363,8 +411,13 @@ async function returnFlight(width,height,hud,shot){
   await click('#c1-air');await evaluate(waitForScene);await advance(0);
   let firstManifest;
   for(const rescue of [false,true]){
-    if(rescue){await click('#c1-restart');await advance(0);}
-    await clinicToHatch(width,height,hud,{skipYu:true});
+    if(rescue){
+      await click('#c1-restart');await advance(0);await lampLog('field');
+      await key('Escape');await hud({result:/行动暂停/,mission:/空投中/});await lampLog('pause');
+      assert.doesNotMatch(await fieldText('details'),/俞平|沈岚|张伯/);
+      await click('#c1-resume');await advance(0);
+    }
+    await clinicToHatch(width,height,hud,{skip:'yu'});
     await hud({...review,time:/^06:33$/});
     const manifest=await fieldText('details');
     assert.match(manifest,/已登机2人.*已接应未登机0人/);assert.match(manifest,unmet);
@@ -399,10 +452,16 @@ async function returnFlight(width,height,hud,shot){
       await key('KeyE',1);await hud({...review,time:/^06:49$/});
       const updated=await fieldText('details');assert.match(updated,/已登机3人/);
       assert.equal(updated.match(/已登机，待确认/g)?.length,3);assert.doesNotMatch(updated,/目击，未接应/);
-      await shot('return-three-review');
+      await lampLog('review');await shot('return-three-review');
     }
     await click('#c1-depart');await advance(0);await advance(88);await hud({mission:/离场.*98%/});
-    await advance(1);await hud({result:/已飞离.*诊所撤离记录/});
+    await lampLog('field');
+    if(!rescue){
+      await key('Escape');await hud({result:/行动暂停/});await lampLog('pause','witness');
+      assert.match(await fieldText('details'),/已登机2人已撤离0人/);
+      await click('#c1-resume');await advance(0);await lampLog('field');
+    }
+    await advance(1);await hud({result:/已飞离.*诊所撤离记录/});await lampLog('result','receipt');
     const report=await fieldText('details'),crossing=await fieldText('crossing');
     assert.match(report,/沈岚·已撤离.*张伯·已撤离/);assert.match(report,/6发.*生命损失0/);
     assert.doesNotMatch(report,/已登机，待确认/);
@@ -414,6 +473,33 @@ async function returnFlight(width,height,hud,shot){
       assert.doesNotMatch(report,/俞平·已撤离/);assert.doesNotMatch(crossing,/俞平/);
       await shot('return-two-result');
     }
+  }
+  await click('#c1-leave');
+}
+
+// FIELD_LIGHTS=1: the same headcount as the direct return flight, but neither pair is Shen + Zhang.
+async function lightsFlight(width,height,hud,shot){
+  await click('#c1-air');await evaluate(waitForScene);await advance(0);
+  for(const skip of ['zhang','shen']){
+    const heard=skip==='zhang';
+    if(!heard){await click('#c1-restart');await advance(0);}
+    await clinicToHatch(width,height,hud,{skip,shot});
+    await hud({result:/离场前核对/,time:heard?/^06:31$/:/^06:33$/});
+    const unmet=heard?/张伯·目击，未接应\/诊所/:/沈岚·目击，未接应\/内间/;
+    const manifest=await fieldText('details');
+    assert.match(manifest,/已登机2人.*已接应未登机0人/);assert.match(manifest,unmet);
+    assert.match(manifest,/俞平·已登机，待确认/);
+    assert.match(manifest,heard?/沈岚·已登机，待确认/:/张伯·已登机，待确认/);
+    assert.match(await fieldText('advice'),heard?/张伯需亲自搬运/:/沈岚.*内间.*E.*接应/);
+    assert.match(await fieldText('depart'),/2人/);await shot(`lights-no-${skip}-review`);
+    await click('#c1-depart');await advance(0);await advance(88);await hud({mission:/离场.*98%/});
+    await lampLog('field');await advance(1);await hud({result:/已飞离.*诊所撤离记录/});
+    await lampLog('result',heard?'witness':'none');
+    const report=await fieldText('details');
+    assert.match(report,/已登机2人已撤离2人.*俞平·已撤离/);assert.match(report,unmet);
+    assert.match(report,heard?/沈岚·已撤离/:/张伯·已撤离/);
+    assert.doesNotMatch(report,heard?/张伯·已撤离/:/沈岚·已撤离/);
+    assert.match(report,/6发.*生命损失0/);await shot(`lights-no-${skip}-result`);
   }
   await click('#c1-leave');
 }
@@ -447,6 +533,13 @@ async function review(width,height){
   }
   await click('#c1-accept');await click('#c1-confirm');
   const order=await read('order');assert.match(order,/北街诊所.*地面接近/);
+  if(process.env.FIELD_LIGHTS==='1') {
+    await lightsFlight(width,height,hud,shot);
+    assert.equal(await read('order'),order,'same signed order after both mismatched pairs');
+    assert.deepEqual(errors,[]);await send('Target.disposeBrowserContext',{browserContextId});
+    console.log(size,'lights: same two tickets counted, different names, witness only on contact, no reply, isolation',shots.length);
+    return;
+  }
   if(process.env.FIELD_RETURN==='1') {
     await returnFlight(width,height,hud,shot);
     assert.equal(await read('order'),order,'same signed order after both departure choices');
