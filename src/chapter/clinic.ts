@@ -1,7 +1,11 @@
 // 盐湾诊所局部坐标，单位米；原点在屋内，+X 向东，+Z 向南。true 表示门已打开。
 export type Point = {x: number; z: number};
 type Gates = {front: boolean; rear: boolean};
-export type Doors = Gates & {apron?: boolean}; // 河堤是场景选项，不是第三扇门。
+export type Doors = Gates & {apron?: boolean; shop?: boolean}; // 缺省 shop 不扩展空运场地。
+export function hasShop(doors?: Doors) { return !!doors?.apron && doors.shop !== undefined; }
+export function gateMask(doors: Doors) {
+  return Number(doors.front) + 2 * Number(doors.rear) + (hasShop(doors) ? (doors.shop ? 8 : 4) : 0);
+}
 export const clinicPoints = {
   south: {x: 0, z: 9}, north: {x: 3, z: -8}, bedside: {x: 2.75, z: -1.35},
   porch: {x: 0, z: 6}, street: {x: 0, z: 11},
@@ -11,9 +15,17 @@ export const apronPoints = {
   step: {x: 5.18, z: 20}, rally: {x: 4.35, z: 20},
 } satisfies Record<string, Point>;
 
+export const shopPoints = {
+  side: {x: 16, z: 11.9}, outside: {x: 16, z: 13}, qi: {x: 19.6, z: 7.5},
+} satisfies Record<string, Point>;
+
 type Box = readonly [west: number, north: number, east: number, south: number];
 const patch: Box = [-12, -12, 12, 12];
 const extended: Box = [-12, -12, 12, 28];
+const district: Box = [-12, -12, 28, 28];
+const shop: Box = [14, 2, 24, 12];
+const shopAwning: Box = [14, 12, 18, 13.5];
+const side: Box = [15.1, 11.8, 16.9, 12];
 const roof: Box = [-6, -5, 6, 5];
 const porch: Box = [-2, 5, 2, 7];
 const awning: Box = [-6, -7.5, 6, -5];
@@ -35,15 +47,29 @@ const withApron: Box[] = [
   [5.45, 16.7, 7.55, 26.25], // 机身；踏板在西侧，须从外面靠近
 ];
 
+const withShop: Box[] = [
+  ...withApron,
+  [14, 2, 14.2, 12], [23.8, 2, 24, 12], // 西侧卷帘门半落，整面阻挡
+  [14.2, 2, 23.8, 2.2],
+  [14.2, 11.8, side[0], 12], [side[2], 11.8, 23.8, 12],
+  [16.9, 8.6, 21.6, 9.2], // 高货架
+];
+
 function obstacles(doors: Doors) {
-  return doors.apron ? withApron : fixed;
+  return hasShop(doors) ? withShop : doors.apron ? withApron : fixed;
 }
 
 function contains(p: Point, [w, n, e, s]: Box, margin = 0) {
   return p.x >= w + margin && p.x <= e - margin && p.z >= n + margin && p.z <= s - margin;
 }
 
-export function clinicLight(p: Point): 'sun' | 'shade' | 'inside' {
+export function inShop(p: Point) { return contains(p, shop); }
+
+export function clinicLight(p: Point, doors?: Doors): 'sun' | 'shade' | 'inside' {
+  if (hasShop(doors)) {
+    if (inShop(p)) return 'inside';
+    if (contains(p, shopAwning)) return 'shade';
+  }
   if (contains(p, roof)) return 'inside';
   return contains(p, porch) || contains(p, awning) ? 'shade' : 'sun';
 }
@@ -72,9 +98,10 @@ function hits(a: Point, b: Point, [w, n, e, s]: Box, r: number) {
 }
 
 function clear(a: Point, b: Point, doors: Doors, r: number) {
-  const bounds = doors.apron ? extended : patch;
+  const bounds = hasShop(doors) ? district : doors.apron ? extended : patch;
   if (!contains(a, bounds, r) || !contains(b, bounds, r)) return false;
-  if ((!doors.front && hits(a, b, front, r)) || (!doors.rear && hits(a, b, rear, r))) return false;
+  if ((!doors.front && hits(a, b, front, r)) || (!doors.rear && hits(a, b, rear, r)) ||
+      (hasShop(doors) && !doors.shop && hits(a, b, side, r))) return false;
   return !obstacles(doors).some(box => hits(a, b, box, r));
 }
 

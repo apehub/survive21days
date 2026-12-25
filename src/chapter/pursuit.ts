@@ -1,5 +1,5 @@
 import {alertStats, createAlert, type Alert, type AlertInput} from './alert';
-import {clinicLight, clinicPass, clinicPath, type Doors, type Point} from './clinic';
+import {clinicLight, clinicPass, clinicPath, gateMask, type Doors, type Point} from './clinic';
 import {senseClinicGroup} from './clinic-sense';
 import {operation} from './mission';
 
@@ -19,7 +19,7 @@ export function walker(at:Point):Walker {
 // Navigation receives only a sensed position. A shut door may make a remembered
 // goal unreachable; do not use the player's current location to repair the route.
 function steer(w:Walker,goal:Point,doors:Doors,speed:number) {
-  const gates=Number(doors.front)+2*Number(doors.rear);
+  const gates=gateMask(doors);
   if(clinicPass(w.at,goal,doors)) {
     w.path=[]; w.checked=undefined; w.retry=0;
   } else {
@@ -56,7 +56,7 @@ export function pursueGroup(w:Walker,people:readonly Point[],doors:Doors,sounds:
   if(!target) { w.checked=undefined; w.path=[]; return {damage:0}; }
   const d=distance(w.at,target);
   if(d>.001) w.yaw=heading(w.at,target);
-  const stats=alertStats(level,clinicLight(w.at));
+  const stats=alertStats(level,clinicLight(w.at,doors));
   if(index!==undefined && d<=1.03) {
     if(w.cooldown || w.winded || !stats.attackTicks) return {damage:0};
     w.cooldown=stats.attackTicks; w.swing=9;

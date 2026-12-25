@@ -1,4 +1,4 @@
-import {apronPoints,clinicLight,clinicPass,clinicPoints,clinicSight,thresholds,type Doors,type Point} from './clinic';
+import {apronPoints,clinicLight,clinicPass,clinicPoints,clinicSight,hasShop,shopPoints,thresholds,type Doors,type Point} from './clinic';
 import {duration,onStep} from './airlift';
 import {operation,dayLimit,type Approach} from './mission';
 import {distance,heading,pursueGroup,walker} from './pursuit';
@@ -9,8 +9,9 @@ import {createDrone,porchSight,stepDrone} from './drone';
 
 const hz=operation.hz;
 export const relay=streetRelay;
-const doors=['front','rear'] as const;
-const names={front:'正门',rear:'后门'};
+const doors=['front','rear','shop'] as const;
+const gatePoints={...thresholds,shop:shopPoints.side};
+const names={front:'正门',rear:'后门',shop:'侧门'};
 const positions=[{x:-2.5,z:8.75},{x:7.5,z:7},{x:3.6,z:-9.4},{x:-8,z:-2.8}];
 export type Input={dx?:number;dz?:number;aim?:Point;sprint?:boolean;interact?:boolean;lower?:boolean;
   shoot?:boolean;melee?:boolean;reload?:boolean;swap?:boolean;drone?:'north'|'porch';orders?:readonly Directive[];standDown?:boolean;
@@ -35,9 +36,10 @@ export class ClinicRun {
   private lastPorch?:Readonly<{tick:number;sight:ReturnType<typeof porchSight>}>;
   get porchReport(){return this.lastPorch;}
   readonly convoy:Convoy;
-  constructor(readonly approach:Approach='foot',crew:boolean|'air'=false) {
-    this.convoy=new Convoy(!!crew,crew==='air');
+  constructor(readonly approach:Approach='foot',crew:boolean|'air'|'district'=false) {
+    this.convoy=new Convoy(!!crew,crew==='district'?crew:crew==='air');
     if(this.air){this.doors.apron=true;this.at={...apronPoints.landing};}
+    if(crew==='district')this.doors.shop=false;
   }
   get air(){return this.convoy.air;}
   get atHatch(){return !!this.air && onStep(this.at,this.doors);}
@@ -78,8 +80,8 @@ export class ClinicRun {
 
   visible(p:Point) { return distance(this.at,p)<=11 && clinicSight(this.at,p,this.doors); }
   get nearDoor() {
-    return doors.find(k=>distance(this.at,thresholds[k])<=1.42 &&
-      clinicSight(this.at,thresholds[k],{...this.doors,[k]:true}));
+    return doors.find(k=>this.doors[k]!==undefined && distance(this.at,gatePoints[k])<=1.42 &&
+      clinicSight(this.at,gatePoints[k],{...this.doors,[k]:true}));
   }
   get canLift() { return !this.convoy.patientAt && !this.carrying && this.seen && distance(this.at,this.patient)<=1.12 && this.visible(this.patient); }
   get canRelay() { return this.carrying && (this.air?this.atHatch:distance(this.at,relay)<1.4); }
@@ -122,7 +124,7 @@ export class ClinicRun {
       this.tell('门口有人 · 让出门槛后再关门',3); return;
     }
     this.doors=next;
-    sounds.push({at:thresholds[gate],power:21,radius:6});
+    sounds.push({at:gatePoints[gate],power:21,radius:6});
     this.tell(`${names[gate]}已${next[gate]?'打开':'关闭'}`);
   }
   private lower() {
@@ -130,7 +132,7 @@ export class ClinicRun {
     for(const angle of [0,Math.PI/2,-Math.PI/2,Math.PI]) {
       const a=this.yaw+angle;
       const p={x:this.at.x+.88*Math.sin(a),z:this.at.z+.88*Math.cos(a)};
-      if(!clinicPass(this.at,p,this.doors) || doors.some(k=>distance(p,thresholds[k])<.78) ||
+      if(!clinicPass(this.at,p,this.doors) || doors.some(k=>this.doors[k]!==undefined && distance(p,gatePoints[k])<.78) ||
           this.enemies.some(e=>e.hp>0 && distance(p,e.at)<1.6) ||
           this.convoy.people.some(r=>!r.arrived && distance(p,r.at)<.72)) continue;
       this.patient=p; this.carrying=false; this.tell('已放下张伯 · 仍需转移',3); return;
@@ -193,6 +195,7 @@ export class ClinicRun {
     this.move(input,sounds);
     const aim=input.aim??{x:this.at.x+Math.sin(this.yaw)*10,z:this.at.z+Math.cos(this.yaw)*10};
     if(distance(this.at,aim)>.01) this.yaw=heading(this.at,aim);
+    // Exploration refers only to the clinic, even when the shop is another indoor space.
     if(clinicLight(this.at)==='inside') this.explored[this.at.z>.8?'lobby':'ward']=true;
     if(this.doors.front && this.visible({x:0,z:4.5})) this.explored.lobby=true;
     if(this.doors.rear && this.visible({x:3,z:-4.5})) this.explored.ward=true;
@@ -203,8 +206,10 @@ export class ClinicRun {
     }
     for(const p of this.convoy.people) {
       if(!p.seen && this.visible(p.at)) {
-        p.seen=true;this.explored[p.at.z>.8?'lobby':'ward']=true;
-        this.tell(`${p.name} · ${p.id==='yu'?'前厅发现一名居民':'灯旁有一名医护'}，靠近按 E 接应`,2);
+        p.seen=true;
+        if(p.id!=='qi')this.explored[p.at.z>.8?'lobby':'ward']=true;
+        const detail=p.id==='qi'?'货架后发现一名安保':p.id==='yu'?'前厅发现一名居民':'灯旁有一名医护';
+        this.tell(`${p.name} · ${detail}，靠近按 E 接应`,2);
       }
     }
     let handoff=false,review=false;
@@ -225,8 +230,9 @@ export class ClinicRun {
     if(this.carrying) { this.patient={...this.at}; this.report.stepsCarried++; }
     const send=input.drone??(this.tick===1 && this.approach==='drone'?'north':undefined);
     const recall=!!send && this.drone.phase!=='ready';
-    const indoor=clinicLight(this.at)==='inside';
-    const flight=stepDrone(this.drone,{pilot:this.at,send:send && !recall && !indoor?clinicPoints[send]:undefined,recall,apron:!!air});
+    const indoor=clinicLight(this.at,this.doors)==='inside';
+    const flight=stepDrone(this.drone,{pilot:this.at,send:send && !recall && !indoor?clinicPoints[send]:undefined,
+      recall,apron:!!air,doors:hasShop(this.doors)?this.doors:undefined});
     if(input.departure==='confirm')sounds.push({at:{...apronPoints.step},power:130,radius:25});
     if(flight.sound) sounds.push(flight.sound);
     if(send && indoor && !recall) this.tell('室内无法放飞 · 移至屋外',3);

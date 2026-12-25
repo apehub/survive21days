@@ -22,6 +22,6 @@ export function senseClinicGroup(state: Alert, at: Point, doors: Doors,
     best = distance;
   }
   const visible = index === undefined ? undefined : people[index];
-  const alert = advanceAlert(state, {at, light:clinicLight(at), sounds, visible});
+  const alert = advanceAlert(state, {at, light:clinicLight(at,doors), sounds, visible});
   return alert.intent === 'chase' ? {alert, index} : {alert};
 }

@@ -30,6 +30,7 @@ function trial(plan:Plan) {
     walked+=moved;if(loaded)carried+=moved;
     if(g.explored.ward)ward ||=g.tick;
     for(const p of team) {
+      assert.ok(p.id==='yu' || p.id==='shen','诊所空运不应出现其他步行者');
       if(p.seen && !seen[p.id]) {assert.ok(g.visible(p.at));seen[p.id]=g.tick;}
       if(p.arrived)assert.ok(onStep(p.at,g.doors));
     }

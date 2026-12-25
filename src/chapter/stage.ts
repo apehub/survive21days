@@ -176,6 +176,7 @@ export async function stage(host:HTMLElement,enemyCount:number,air=false) {
     transfer.visible=!drop && !lift && (g.carrying || g.convoy.enabled);
     assist.visible=!g.convoy.patientAt && !g.carrying && g.seen && g.visible(g.patient);
     for(const person of g.convoy.people) {
+      if(person.id==='qi')throw new Error('汽修店仅供规则演练，齐越尚未接入场景');
       const actor=locals[person.id],healing=person.id==='shen' && !!g.convoy.aid.target;
       actor.root.visible=person.seen && !person.arrived && g.visible(person.at);
       if(!actor.root.visible) continue;

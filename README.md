@@ -38,6 +38,8 @@
 
 **策略复跑**：分别运行 `node --import tsx tools/airlift-trials.ts`、`node --import tsx tools/escort-warning-trials.ts`、`node --import tsx tools/escort-route-trials.ts`、`node --import tsx tools/porch-trials.ts`、`node --import tsx tools/aid-trials.ts`、`node --import tsx tools/witness-trials.ts`。这些是指定输入的对照，不是随机通关率或真人评测。结论、失败路线和控制条件见[产品评审第 09～15 节](docs/product-review.md)。
 
+**双站规则试验（没有客户端入口）**：`node --import tsx tools/district-trials.ts` 对照 21 条诊所、东街汽修店与河堤之间的连续路线。每条只开一局，共享行动钟、感染者、物资、队尾和一架直升机。先交人再折返确实能多救一人，但先查汽修店并非必需；派遣时机和是否让开踏板会改变同刻的飞离名单。见[产品评审第 16 节](docs/product-review.md)及 `tests/chapter-district.test.ts` 的带伤耗材路线。汽修店和齐越尚未接入三维现场，`?chapter=1` 仍只从诊所出勤。
+
 ## 旧七站基线与回归操作
 
 2026-12-23 用户确认盐湾林场三维样板的基本操作与美术：以本地 Blender 的黄帽检修工、青顶卸货棚、冷暖昼夜及斜俯视为基准，进入完整首图开发。首图以营救居民为目标，WASD 直控、鼠标瞄准，保留人员指挥。主角阵亡单人回传且任务失败；无待撤人员即收队、离场后清理；最迟 21 天移交剩余搜救工作。旧的守核心设定及下文其他候选方案不覆盖新决定。

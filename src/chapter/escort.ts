@@ -1,8 +1,8 @@
-import {clinicPass,clinicPath,clinicSight,thresholds,type Doors,type Point} from './clinic';
+import {clinicPass,clinicPath,clinicSight,gateMask,hasShop,shopPoints,thresholds,type Doors,type Point} from './clinic';
 import {operation} from './mission';
 import {distance,heading} from './pursuit';
 
-export type ResidentId='yu'|'shen';
+export type ResidentId='yu'|'shen'|'qi';
 export type OrderKind='follow'|'hold'|'rally'|'move';
 export type Directive={ids:ResidentId[];kind:OrderKind;to?:Point};
 type Threat={at:Point;hp:number;alert:{level:number}};
@@ -13,7 +13,8 @@ export interface Resident {
   route?:{gates:number;goal:Point;path:Point[]};
 }
 const labels={follow:'跟随',hold:'原地等候',rally:'靠拢后停',move:'前往指定点'};
-const gates=Object.values(thresholds);
+const clinicGates=Object.values(thresholds),districtGates=[...clinicGates,shopPoints.side];
+function gates(doors:Doors){return hasShop(doors)?districtGates:clinicGates;}
 const stride=2.6/operation.hz, gap=.71;
 export function occupies(at:Point,goal:Point){return distance(at,goal)<gap;}
 
@@ -21,8 +22,10 @@ function resident(id:ResidentId,name:string,at:Point):Resident {
   return {id,name,at,hp:80,seen:false,joined:false,arrived:false,yaw:0,moving:false,
     evading:false,order:'hold',status:'待接应'};
 }
-export function createResidents():Resident[] {
-  return [resident('yu','俞平',{x:-2.65,z:3.35}),resident('shen','沈岚',{x:1.65,z:-.5})];
+export function createResidents(district=false):Resident[] {
+  const people=[resident('yu','俞平',{x:-2.65,z:3.35}),resident('shen','沈岚',{x:1.65,z:-.5})];
+  if(district)people.push(resident('qi','齐越',{...shopPoints.qi}));
+  return people;
 }
 
 export function orderError(group:readonly Resident[],input:Directive,hero:Point,doors:Doors):string {
@@ -42,7 +45,7 @@ export function orderError(group:readonly Resident[],input:Directive,hero:Point,
 
 // A shared point is still one order; only spread the last few steps on open ground.
 function flank(r:Resident,goal:Point,width:number,doors:Doors) {
-  const p={x:goal.x+(r.id==='yu'?-width:width),z:goal.z};
+  const p=r.id==='qi'?{x:goal.x,z:goal.z+width}:{x:goal.x+(r.id==='yu'?-width:width),z:goal.z};
   return clinicPass(goal,p,doors)?p:goal;
 }
 export function command(group:Resident[],input:Directive,hero:Point,doors:Doors):string {
@@ -58,10 +61,10 @@ export function command(group:Resident[],input:Directive,hero:Point,doors:Doors)
   return `${selected.map(r=>r.name).join('、')} · ${labels[input.kind]}`;
 }
 
-// Cache an unreachable goal too. Opening either door invalidates it immediately.
+// Cache an unreachable goal too. Any gate change invalidates it immediately.
 function waypoint(r:Resident,goal:Point,doors:Doors) {
   if(clinicPass(r.at,goal,doors)) { r.route=undefined; return goal; }
-  const mask=Number(doors.front)+2*Number(doors.rear);
+  const mask=gateMask(doors);
   if(!r.route || mask!==r.route.gates || distance(r.route.goal,goal)>.55) {
     r.route={gates:mask,goal:{...goal},path:clinicPath(r.at,goal,doors)};
   }
@@ -118,7 +121,7 @@ function move(r:Resident,goal:Point,doors:Doors,others:Resident[],hero:Point,thr
     }
     next=detour;
   }
-  const gate=gates.find(g=>inGate(next,g) && !inGate(r.at,g));
+  const gate=gates(doors).find(g=>inGate(next,g) && !inGate(r.at,g));
   if(gate && others.some(o=>inGate(o.at,gate))) {
     r.status=r.evading?'暂避 · 门口受阻':'排队过门'; return;
   }
@@ -144,7 +147,7 @@ export function stepEscort(group:Resident[],hero:Point,doors:Doors,threats:reado
     const approach=r.order==='follow' || r.order==='rally';
     const occupied=occupies(hero,to) || others.some(o=>occupies(o.at,to));
     const slot=r.slot && clinicPass(to,r.slot,doors)?r.slot:to;
-    const clearGate=gates.some(g=>inGate(r.at,g) && !inGate(to,g));
+    const clearGate=gates(doors).some(g=>inGate(r.at,g) && !inGate(to,g));
     const close=approach?near<=1.08 && !clearGate:distance(r.at,slot)<.05 || (occupied && near<.9);
     if(direct && close) {
       r.route=undefined;

@@ -1,10 +1,11 @@
-import {clinicLight, clinicPoints, clinicSight, type Doors, type Point} from './clinic';
+import {clinicLight, clinicPass, clinicPoints, clinicSight, hasShop, type Doors, type Point} from './clinic';
 import {operation} from './mission';
 
 const hz = operation.hz;
 const cruise = 6, hover = 1.8;
 const shut = {front:false, rear:false};
 const extended = {...shut,apron:true};
+const closedDistrict = {...extended,shop:false};
 // Only exterior observations. Even with both doors open the camera has no roster or indoor sight feed.
 const views = {
   north: {name:'北窗', window:{x:.45,z:-5}, clue:'蜂鸟 · 北窗有灯光晃动，疑似有人回应，需进屋核实。'},
@@ -12,10 +13,10 @@ const views = {
 };
 export interface Drone {
   at:Point; height:number; yaw:number; phase:'ready'|'out'|'scan'|'back'; left:number;
-  target:keyof typeof views; scanTicks:number; home:Point;
+  target:keyof typeof views; scanTicks:number; home:Point; safeHome?:Point;
   leg:'exit'|'rise'|'cross'|'drop'|'approach';
 }
-type Command = {pilot:Point; send?:Point; recall?:boolean; apron?:boolean};
+type Command = {pilot:Point; send?:Point; recall?:boolean; apron?:boolean; doors?:Doors};
 type Report = {sound?:{at:Point; power:number; radius:number}; message?:string; clue?:string; arrived?:Drone['target']};
 
 // The nose faces local +Z. The camera can pitch, but cannot pan past the 90° field of view.
@@ -24,7 +25,7 @@ export function porchSight(d:Drone, doors:Doors, targets:readonly {at:Point; hp:
   const fx=Math.sin(d.yaw), fz=Math.cos(d.yaw);
   let still=false;
   for(const [i,{at,hp,moving}] of targets.entries()) {
-    if(hp<=0 || at.x<=d.at.x || clinicLight(at)==='inside') continue;
+    if(hp<=0 || at.x<=d.at.x || clinicLight(at,doors)==='inside') continue;
     const dx=at.x-d.at.x, dz=at.z-d.at.z, range=Math.hypot(dx,dz);
     if(range>8 || dx*fx+dz*fz < range*(Math.SQRT1_2-1e-12) || !clinicSight(d.at,at,doors)) continue;
     // A lethal hit may end pursuit before later walkers have refreshed their moving flags.
@@ -41,10 +42,11 @@ export function createDrone():Drone {
 
 function same(a:Point, b:Point) { return a.x === b.x && a.z === b.z; }
 
-// The porch ends at z=7, rear awning at z=-7.5. Clear their lips before changing altitude.
-function clearing(p:Point):Point {
+// Clear each awning by half a metre before changing altitude, including on recovery.
+function clearing(p:Point, doors:Doors):Point {
   if (Math.abs(p.x) <= 2.4 && p.z > 5 && p.z < 7.5) return {x:0,z:7.5};
   if (Math.abs(p.x) <= 6.4 && p.z < -5 && p.z > -8) return {x:p.x,z:-8};
+  if (hasShop(doors) && p.x >= 13.6 && p.x <= 18.4 && p.z > 12 && p.z < 14) return {x:p.x,z:14};
   return p;
 }
 
@@ -62,15 +64,15 @@ function move(d:Drone, to:Point, height:number) {
   return false;
 }
 
-function fly(d:Drone, goal:Point, apron=false) {
+function fly(d:Drone, goal:Point, doors:Doors) {
   switch (d.leg) {
-    case 'exit': if (move(d, clearing(d.at), hover)) d.leg = 'rise'; break;
+    case 'exit': if (move(d, clearing(d.at, doors), hover)) d.leg = 'rise'; break;
     case 'rise': if (move(d, d.at, cruise)) d.leg = 'cross'; break;
-    case 'cross': if (move(d, clearing(goal), cruise)) d.leg = 'drop'; break;
+    case 'cross': if (move(d, clearing(goal, doors), cruise)) d.leg = 'drop'; break;
     case 'drop': if (move(d, d.at, hover)) d.leg = 'approach'; break;
     case 'approach':
       // If the pilot rounded a corner during descent, go over the obstruction, not through it.
-      if (clinicSight(d.at, goal, apron?extended:shut)) return move(d, goal, hover);
+      if (clinicSight(d.at, goal, doors)) return move(d, goal, hover);
       d.leg = 'exit';
   }
   return false;
@@ -82,8 +84,12 @@ function returnHome(d:Drone) {
 }
 
 // One simulation step. send/recall are one-shot commands; ignored repeat sends never replace a flight.
-export function stepDrone(d:Drone, {pilot,send,recall,apron}:Command):Report {
-  const outside = clinicLight(pilot) !== 'inside' && clinicSight(pilot, pilot, apron?extended:shut);
+export function stepDrone(d:Drone, {pilot,send,recall,apron,doors=apron?extended:shut}:Command):Report {
+  const district = hasShop(doors);
+  const outside = clinicLight(pilot, doors) !== 'inside' &&
+    (district ? clinicPass(pilot, pilot, doors) : clinicSight(pilot, pilot, doors));
+  // 允许在开着的门槛边放飞；待机时也记住此前站过、关门仍有净空的室外点。
+  if (district && outside && clinicPass(pilot, pilot, closedDistrict)) d.safeHome = {x:pilot.x, z:pilot.z};
   if (d.phase === 'ready') {
     if (!send || recall) return {};
     if (!d.left) return {message:'蜂鸟架次已用尽。'};
@@ -109,7 +115,11 @@ export function stepDrone(d:Drone, {pilot,send,recall,apron}:Command):Report {
   }
   if (d.phase === 'back') {
     // Below the hearing threshold on return: do not drag the last heard position to the pilot.
-    if (!fly(d, d.home, apron)) return {};
+    // 返航中可能再开门，逐步复核末点；没有历史脚印时才退至同一门檐外。
+    const home = district && !outside && !clinicPass(d.home, d.home, doors)
+      ? d.safeHome ?? clearing(d.home, doors) : d.home;
+    if (!fly(d, home, doors)) return {};
+    d.home = home;
     d.phase = 'ready';
     d.height = 0;
     d.scanTicks = 0;
@@ -118,8 +128,8 @@ export function stepDrone(d:Drone, {pilot,send,recall,apron}:Command):Report {
 
   const view = views[d.target];
   if (d.phase === 'out') {
-    if (!fly(d, clinicPoints[d.target], apron)) {
-      if (clinicLight(d.at) === 'inside') return {}; // roof screens the sound from the floor below
+    if (!fly(d, clinicPoints[d.target], doors)) {
+      if (clinicLight(d.at, doors) === 'inside') return {}; // roof screens the sound from the floor below
       return {sound:{at:{...d.at}, power:8/hz, radius:4}};
     }
     d.phase = 'scan';
