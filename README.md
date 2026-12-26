@@ -74,7 +74,7 @@
 
 ## 开发与回归
 
-建议使用 Node.js 22.x（至少 22.12）。`npm test` 包括旧版回归和新版独立验收；`npm run build` 先检查类型，再输出内嵌 20 个 GLB 的 `dist/index.html`（林场 7、盐湾 6、诊所与河堤 7，空运模型复用）。构建后依次运行 `node tools/mission-review.mjs` 和 `node tools/yard-review.mjs`，用本机 Chromium 在隔离目录回放常规、高危和旧林场输入，必要时传入浏览器可执行文件绝对路径。画面输出到 `art/source/checks/`，不含在交付包中。设环境变量 `MISSION_UI=1` 后运行首图回放，可将 16 个关键帧的三维画面与同帧界面合成在 `mission/ui-1.png` 至 `ui-8.png`，用于检查遮挡。设环境变量 `YARD_RECORD=1` 后运行林场回放，再用 Blender 后台运行 `tools/blender/encode_trip.py`，可将首趟连续帧编码为审查视频。回放使用固定帧时钟，视频叠加实际任务和库存，不代表实时帧率。
+建议使用 Node.js 22.x（至少 22.12）。`npm test` 包括旧版回归和新版独立验收；`npm run build` 先检查类型，再输出 `dist/index.html`，最后自动核对内嵌的 20 个 GLB（林场 7、盐湾 6、诊所与河堤 7，空运模型复用）。也可单独运行 `node tools/check-bundle.mjs`。漏装、重复、损坏或混入清单外的模型都会使检查失败，此时不要分发生成的 HTML。新增或移除运行模型时同步更新脚本内的清单，不把仅供审查的样板算进去。构建后依次运行 `node tools/mission-review.mjs` 和 `node tools/yard-review.mjs`，用本机 Chromium 在隔离目录回放常规、高危和旧林场输入，必要时传入浏览器可执行文件绝对路径。画面输出到 `art/source/checks/`，不含在交付包中。设环境变量 `MISSION_UI=1` 后运行首图回放，可将 16 个关键帧的三维画面与同帧界面合成在 `mission/ui-1.png` 至 `ui-8.png`，用于检查遮挡。设环境变量 `YARD_RECORD=1` 后运行林场回放，再用 Blender 后台运行 `tools/blender/encode_trip.py`，可将首趟连续帧编码为审查视频。回放使用固定帧时钟，视频叠加实际任务和库存，不代表实时帧率。
 
 2026-12-23 救援重构代码 `849ce0d`：全仓 `npm test` 73 项通过，类型检查和生产构建通过。模拟覆盖全图 24 人撤出并回收档案、完整 21 昼夜交接及阵亡优先判定。首图离线回放普通 54 项、高危 5 项通过，覆盖名单预告与取消、航空导航、首班 3 人离场、回传、再次出动和高危编制；不是 24 人全程浏览器通关。旧林场断路保货、恢复后库存 4→8→9、三人合计 24 通过。尚未做新一轮真人可玩性评审、目标硬件性能评测或人工试听。
 
