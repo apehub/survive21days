@@ -1,4 +1,4 @@
-import {apronPoints,clinicLight,clinicPass,clinicPoints,clinicSight,hasShop,shopPoints,thresholds,type Doors,type Point} from './clinic';
+import {apronPoints,clinicLight,clinicPass,clinicPoints,clinicSight,shopPoints,thresholds,type Doors,type Point} from './clinic';
 import {duration,onStep} from './airlift';
 import {operation,dayLimit,type Approach} from './mission';
 import {distance,heading,pursueGroup,walker} from './pursuit';
@@ -232,7 +232,7 @@ export class ClinicRun {
     const recall=!!send && this.drone.phase!=='ready';
     const indoor=clinicLight(this.at,this.doors)==='inside';
     const flight=stepDrone(this.drone,{pilot:this.at,send:send && !recall && !indoor?clinicPoints[send]:undefined,
-      recall,apron:!!air,doors:hasShop(this.doors)?this.doors:undefined});
+      recall,doors:this.doors});
     if(input.departure==='confirm')sounds.push({at:{...apronPoints.step},power:130,radius:25});
     if(flight.sound) sounds.push(flight.sound);
     if(send && indoor && !recall) this.tell('室内无法放飞 · 移至屋外',3);

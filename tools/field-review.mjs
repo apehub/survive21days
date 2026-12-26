@@ -1081,6 +1081,50 @@ async function porchFlight(width,hud,shot){
   await pause();await click('#c1-leave');
 }
 
+// FIELD_RECOVERY=1: only tick 229 differs; time the return on the UAV, not its lower-priority notice.
+async function recoveryFlight(width,hud,shot){
+  await click('#c1-air');await evaluate(waitForScene);await advance(0);
+  const ready=n=>`蜂鸟待命·${n}架次G北窗/H门廊`,out='蜂鸟·飞往北窗G召回',back='蜂鸟·返航';
+  const sighting=/^俞平·前厅发现一名居民，靠近按E接应$/,indoor=/^室内\//;
+  const pause=async()=>{await click('#c1-pause');await hud({result:/行动暂停/});};
+  for(const closed of [true,false]){
+    const branch=closed?'closed':'open',returned=closed?283:285;
+    async function look(tick,uav,expected={}){
+      const label=`${width} recovery ${branch} tick ${tick}`,status=await hud(expected);
+      const {tools,body}=await evaluate(routeView,true);
+      assert.equal(status.time,`06:${String(Math.floor(tick/30)).padStart(2,'0')}`,label);
+      assert.equal(status.uav,uav,`${label}: expected ${uav}, saw ${status.uav}`);
+      assert.deepEqual(tools.slice(1).map(el=>el?el.text:null),[uav,null,null],label);
+      assert.ok(!tools[1].clipped&&!tools[1].overlaps.length,`${label}: ${JSON.stringify(tools[1])}`);
+      assert.doesNotMatch(body,/北窗有灯光晃动|门廊侧窗|晃动的暗影|门廊快照/,label);
+      if(!tick)assert.doesNotMatch(body,/俞平|室内无法放飞/,label);
+    }
+    const drop=()=>look(0,ready(2),{mission:/空投中/,action:/跳过空投/});
+    await drop();await key('Space',1);await key('KeyD',80);await key('KeyW',130);
+    await look(210,ready(2),{action:/^E开正门$/});
+    await key('KeyE',1);await look(211,ready(2),{action:/^E关正门$/});
+    await key('KeyG',1);await look(212,out);
+    await key('KeyW',16);await look(228,out,{action:/^E关正门$/,notice:sighting});
+    if(closed)await key('KeyE',1);else await advance(1);
+    await look(229,out,{action:closed?/^E开正门$/:/^E关正门$/,notice:sighting});
+    await key('KeyW',16);await look(245,out,{light:indoor});
+    await key('KeyG',1);await look(246,back,{light:indoor,notice:sighting});
+    await advance(36);
+    for(let tick=282;tick<=285;tick++){
+      if(tick>282)await advance(1);
+      await look(tick,tick<returned?back:ready(1),{light:indoor,notice:sighting});
+      if(tick===returned-1||tick===returned)await shot(`recovery-${branch}-${tick}`);
+    }
+    const rejected={light:indoor,notice:/^室内无法放飞·移至屋外$/};
+    await key('KeyG',1);await look(286,ready(1),rejected);
+    await key('KeyH',1);await look(287,ready(1),rejected);
+    // Wait beyond a normal flight to the north window plus the two-second scan.
+    await advance(180);await look(467,ready(1),{light:indoor});
+    await pause();await click('#c1-restart');await advance(0);await drop();
+  }
+  await pause();await click('#c1-leave');
+}
+
 const yuLine='俞平：“我在门边等你。里面还有人。”',yuSource='06:08·前厅';
 const pendingYu='内间待查',seenYu='已有目击',unknown='其余线索未核实';
 const waitingYu='俞平·未登机/前厅'+unknown,aboardYu='俞平·已登机，待确认';
@@ -1423,6 +1467,13 @@ async function review(width,height){
     assert.deepEqual(errors,[]);await send('Target.disposeBrowserContext',{browserContextId});
     console.log(size,stress?'aid stress: two kits, critical plan, five incidents, two tickets, receipt, restart, isolation':
       'aid: two hits, interruption, dispatch vs two treatments, equal-time flights, restart, isolation',shots.length);
+    return;
+  }
+  if(process.env.FIELD_RECOVERY==='1') {
+    await recoveryFlight(width,hud,shot);
+    assert.equal(await read('order'),order,'same signed order after recovery sorties');
+    assert.deepEqual(errors,[]);await send('Target.disposeBrowserContext',{browserContextId});
+    console.log(size,'recovery: closed 282/283, open 284/285, one sortie left, no indoor launch or clue, restart, isolation',shots.length);
     return;
   }
   if(process.env.FIELD_PORCH==='1') {

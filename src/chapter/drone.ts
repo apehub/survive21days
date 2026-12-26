@@ -84,12 +84,16 @@ function returnHome(d:Drone) {
 }
 
 // One simulation step. send/recall are one-shot commands; ignored repeat sends never replace a flight.
-export function stepDrone(d:Drone, {pilot,send,recall,apron,doors=apron?extended:shut}:Command):Report {
-  const district = hasShop(doors);
+export function stepDrone(d:Drone, {pilot,send,recall,apron,doors:live}:Command):Report {
+  // 现场用实际门态和战士脚印；无门态的独立侦察试算仍只约束机体射线。
+  const doors = live ?? (apron ? extended : shut);
   const outside = clinicLight(pilot, doors) !== 'inside' &&
-    (district ? clinicPass(pilot, pilot, doors) : clinicSight(pilot, pilot, doors));
-  // 允许在开着的门槛边放飞；待机时也记住此前站过、关门仍有净空的室外点。
-  if (district && outside && clinicPass(pilot, pilot, closedDistrict)) d.safeHome = {x:pilot.x, z:pilot.z};
+    (live ? clinicPass(pilot, pilot, doors) : clinicSight(pilot, pilot, doors));
+  // 允许在开着的门槛边放飞；待机时也记住同一场地关门后仍有净空的室外点。
+  if (live && outside) {
+    const closed = hasShop(live) ? closedDistrict : live.apron ? extended : shut;
+    if (clinicPass(pilot, pilot, closed)) d.safeHome = {x:pilot.x, z:pilot.z};
+  }
   if (d.phase === 'ready') {
     if (!send || recall) return {};
     if (!d.left) return {message:'蜂鸟架次已用尽。'};
@@ -116,7 +120,7 @@ export function stepDrone(d:Drone, {pilot,send,recall,apron,doors=apron?extended
   if (d.phase === 'back') {
     // Below the hearing threshold on return: do not drag the last heard position to the pilot.
     // 返航中可能再开门，逐步复核末点；没有历史脚印时才退至同一门檐外。
-    const home = district && !outside && !clinicPass(d.home, d.home, doors)
+    const home = live && !outside && !clinicPass(d.home, d.home, doors)
       ? d.safeHome ?? clearing(d.home, doors) : d.home;
     if (!fly(d, home, doors)) return {};
     d.home = home;
